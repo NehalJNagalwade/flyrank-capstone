@@ -1,0 +1,8 @@
+{
+  "name": "Niexcord",
+  "description": "An element of connection. Minimalist OLED-black & high-contrast social, docks, workspace, meetings, drive, and Niex AI platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

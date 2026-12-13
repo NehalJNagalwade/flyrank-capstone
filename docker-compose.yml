@@ -1,0 +1,27 @@
+services:
+  niexcord:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: niexcord-web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ADMIN_PASSCODE: ${ADMIN_PASSCODE:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
