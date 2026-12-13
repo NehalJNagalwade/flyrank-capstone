@@ -1,0 +1,12 @@
+﻿# AI-Assisted Workflow Drill (FE-03)
+
+## Summary of Both Rounds
+To evaluate how prompt specificity and verification loops affect frontend output, I built a user profile and messaging preferences form twice on independent branches:
+- **Round 1 (`round-1-vague`)**: Used a single-sentence prompt (`"Make a settings form with validation in App.tsx"`) in Cursor Agent mode without file constraints, edge-case examples, or automated test requirements.
+- **Round 2 (`round-2-precise`)**: Used a structured specification targeting `src/components/ProfileSettingsForm.tsx`, defining exact character bounds, regex rules, ARIA attributes, status feedback, and Vitest verification. (Note: After hitting Cursor's free-tier usage limit during Round 2's build step, I completed the implementation and Vitest verification locally via Gemini guidance, keeping the branch and workflow independent.)
+
+## Code & Quality Comparison (`git diff round-1-vague round-2-precise`)
+1. **Architecture & Maintainability**: Round 1 dumped all state, validation, and styles directly into `src/App.tsx` (+355/-247 lines across `App.tsx`, `App.css`, and `index.html`) with generic fields (`email`, `theme`, `notifications`). Round 2 isolated `ProfileSettingsForm` into `src/components/` with clean TypeScript interfaces (`FormErrors`) and kept `App.tsx` minimal.
+2. **Correctness & Edge Cases**: Round 1 allowed spaces in usernames/handles and had no upper-bound enforcement on display names beyond arbitrary defaults, nor a live character counter for `bio`. Round 2 enforced `3–30` characters for display names, `/^[a-z0-9_]+$/` (`3–20` chars) for handles, `maxLength={160}` with a live `0/160` counter, and disabled the submit button (`disabled={!isValid || isSubmitting}`) until valid.
+3. **Accessibility**: In Round 1, I caught an AI mistake where invalid submission moved focus and showed a top alert banner, but lacked per-field `aria-describedby` links to error messages and a semantic `role="status"` live region for save confirmation. Round 2 explicitly wired `aria-invalid`, `aria-describedby` (`displayName-error`, `handle-error`), and `role="status"` (`"Preferences saved"`).
+4. **Verification & End-to-End Time**: Round 1 generated code fast initially, but required manual browser clicking across empty, invalid, and narrow-screen states to spot missing constraints. Round 2 took slightly longer to specify up front, yet finished faster end-to-end because `ProfileSettingsForm.test.tsx` verified all 3 behavioral specs automatically via `npx vitest run` in 6.4 seconds.
