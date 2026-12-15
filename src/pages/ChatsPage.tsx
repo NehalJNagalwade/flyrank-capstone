@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  ArrowLeft,
   Check,
   CheckCheck,
   Copy,
@@ -40,6 +41,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
   const [activeThreadId, setActiveThreadId] = useState<string | null>(
     threads[0]?.id ?? null
   );
+  const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const [messageInput, setMessageInput] = useState("");
   const [findPeopleOpen, setFindPeopleOpen] = useState(false);
   const [peopleSearch, setPeopleSearch] = useState("");
@@ -74,12 +76,14 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
   const handleSelectThread = (threadId: string) => {
     setActiveThreadId(threadId);
+    setMobileThreadOpen(true);
     onMarkThreadRead(threadId);
   };
 
   const handleSelectPerson = (person: DirectoryPerson) => {
     const threadId = onStartThread(person);
     setActiveThreadId(threadId);
+    setMobileThreadOpen(true);
     setFindPeopleOpen(false);
   };
 
@@ -91,10 +95,12 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[340px_1fr]">
+    <div className="grid h-full min-h-0 grid-cols-1 md:grid-cols-[320px_1fr] lg:grid-cols-[340px_1fr]">
       <section
         aria-label="Chats list and onboarding"
-        className="flex min-h-0 flex-col border-b border-neutral-200 bg-white dark:border-[#262626] dark:bg-black lg:border-r lg:border-b-0"
+        className={`${
+          mobileThreadOpen ? "hidden md:flex" : "flex"
+        } min-h-0 flex-col border-b border-neutral-200 bg-white dark:border-[#262626] dark:bg-black md:border-r md:border-b-0`}
       >
         <div className="flex items-center justify-between px-4 pt-4 pb-3">
           <div className="flex items-center gap-2">
@@ -259,12 +265,23 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
       <section
         aria-label="Active conversation or welcome splash"
-        className="flex min-h-0 flex-col bg-white dark:bg-black"
+        className={`${
+          mobileThreadOpen ? "flex" : "hidden md:flex"
+        } min-h-0 flex-col bg-white dark:bg-black`}
       >
         {activeThread ? (
           <>
-            <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-3.5 dark:border-[#262626]">
-              <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3.5 dark:border-[#262626] md:px-5">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileThreadOpen(false)}
+                  aria-label="Back to conversations"
+                  className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-200 dark:hover:bg-[#121212] md:hidden"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Back</span>
+                </button>
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900 text-xs font-semibold text-white dark:bg-neutral-800">
                   {activeThread.initials}
                 </span>
@@ -280,9 +297,12 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setActiveThreadId(null)}
+                onClick={() => {
+                  setActiveThreadId(null);
+                  setMobileThreadOpen(false);
+                }}
                 aria-label="Close conversation"
-                className="rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212]"
+                className="hidden rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] md:inline-flex"
               >
                 Splash
               </button>

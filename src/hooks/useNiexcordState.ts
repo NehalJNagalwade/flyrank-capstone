@@ -59,6 +59,33 @@ const VALID_ROUTES: RoutePath[] = [
   "/health",
 ];
 
+const STATE_STORAGE_KEY = "niexcord_app_state_v1";
+
+interface PersistedAppState {
+  theme?: ThemeMode;
+  threads?: ChatThread[];
+  docks?: Dock[];
+  moments?: MomentPost[];
+  tasks?: WorkspaceTask[];
+  notes?: WorkspaceNote[];
+  events?: CalendarEvent[];
+  aiSessions?: NiexAIChatSession[];
+  notifications?: NotificationItem[];
+  reports?: ModerationReport[];
+}
+
+function loadPersistedAppState(): PersistedAppState {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(STATE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as PersistedAppState;
+    return typeof parsed === "object" && parsed !== null ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function getInitialRoute(): RoutePath {
   const path = window.location.pathname as RoutePath;
   return VALID_ROUTES.includes(path) ? path : "/chats";
@@ -67,27 +94,64 @@ function getInitialRoute(): RoutePath {
 export function useNiexcordState() {
   const { user, isAuthenticated } = useAuth();
   const activeUser = user ?? CURRENT_USER;
+  const [initialSaved] = useState<PersistedAppState>(() => loadPersistedAppState());
 
   const [route, setRoute] = useState<RoutePath>(getInitialRoute);
-  const [theme, setTheme] = useState<ThemeMode>("dark");
-  const [threads, setThreads] = useState<ChatThread[]>(INITIAL_CHAT_THREADS);
-  const [docks, setDocks] = useState<Dock[]>(INITIAL_DOCKS);
-  const [moments, setMoments] = useState<MomentPost[]>(INITIAL_MOMENTS);
+  const [theme, setTheme] = useState<ThemeMode>(initialSaved.theme ?? "dark");
+  const [threads, setThreads] = useState<ChatThread[]>(
+    initialSaved.threads ?? INITIAL_CHAT_THREADS
+  );
+  const [docks, setDocks] = useState<Dock[]>(initialSaved.docks ?? INITIAL_DOCKS);
+  const [moments, setMoments] = useState<MomentPost[]>(
+    initialSaved.moments ?? INITIAL_MOMENTS
+  );
   const [stories, setStories] = useState<StoryItem[]>(INITIAL_STORIES);
   const [suggestedUsers, setSuggestedUsers] = useState<SuggestedUser[]>(SUGGESTED_USERS);
-  const [tasks, setTasks] = useState<WorkspaceTask[]>(INITIAL_TASKS);
-  const [notes, setNotes] = useState<WorkspaceNote[]>(INITIAL_NOTES);
-  const [events, setEvents] = useState<CalendarEvent[]>(INITIAL_EVENTS);
+  const [tasks, setTasks] = useState<WorkspaceTask[]>(
+    initialSaved.tasks ?? INITIAL_TASKS
+  );
+  const [notes, setNotes] = useState<WorkspaceNote[]>(
+    initialSaved.notes ?? INITIAL_NOTES
+  );
+  const [events, setEvents] = useState<CalendarEvent[]>(
+    initialSaved.events ?? INITIAL_EVENTS
+  );
   const [meetings, setMeetings] = useState<MeetingItem[]>(INITIAL_MEETINGS);
-  const [aiSessions, setAiSessions] = useState<NiexAIChatSession[]>(INITIAL_AI_SESSIONS);
+  const [aiSessions, setAiSessions] = useState<NiexAIChatSession[]>(
+    initialSaved.aiSessions ?? INITIAL_AI_SESSIONS
+  );
   const [aiReminders, setAiReminders] = useState<NiexAIReminder[]>(INITIAL_AI_REMINDERS);
   const [driveFiles, setDriveFiles] = useState<DriveFile[]>(INITIAL_DRIVE_FILES);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [reports, setReports] = useState<ModerationReport[]>(INITIAL_MODERATION_REPORTS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    initialSaved.notifications ?? INITIAL_NOTIFICATIONS
+  );
+  const [reports, setReports] = useState<ModerationReport[]>(
+    initialSaved.reports ?? INITIAL_MODERATION_REPORTS
+  );
   const [accounts, setAccounts] = useState<ManagedAccount[]>(INITIAL_MANAGED_ACCOUNTS);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
   const [activeStationId, setActiveStationId] = useState<string | null>(null);
   const [isRadioPlaying, setIsRadioPlaying] = useState(false);
+
+  useEffect(() => {
+    try {
+      const payload: PersistedAppState = {
+        theme,
+        threads,
+        docks,
+        moments,
+        tasks,
+        notes,
+        events,
+        aiSessions,
+        notifications,
+        reports,
+      };
+      window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [theme, threads, docks, moments, tasks, notes, events, aiSessions, notifications, reports]);
 
   useEffect(() => {
     const root = document.documentElement;

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Bookmark,
   Heart,
@@ -60,7 +60,19 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
   const [activeStory, setActiveStory] = useState<StoryItem | null>(null);
   const [storyCreatorOpen, setStoryCreatorOpen] = useState(false);
   const [storyDraft, setStoryDraft] = useState("");
+  const [searchDrawerOpen, setSearchDrawerOpen] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!searchDrawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSearchDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [searchDrawerOpen]);
 
   const tabs: MomentsTab[] = ["For you", "Following", "Discover"];
 
@@ -121,19 +133,29 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 xl:grid-cols-[1fr_340px]">
+    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[1fr_320px] xl:grid-cols-[1fr_340px]">
       <section
         aria-label="Moments feed"
-        className="min-h-0 overflow-y-auto border-b border-neutral-200 bg-white px-4 py-4 dark:border-[#262626] dark:bg-black xl:border-r xl:border-b-0 xl:px-8"
+        className="min-h-0 overflow-y-auto border-b border-neutral-200 bg-white px-4 py-4 dark:border-[#262626] dark:bg-black lg:border-r lg:border-b-0 xl:px-8"
       >
         <div className="mx-auto max-w-2xl">
           <div className="mb-4 flex items-center justify-between">
             <h1 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
               Moments
             </h1>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-purple-600 text-xs font-semibold text-white">
-              {user.initials}
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSearchDrawerOpen(true)}
+                aria-label="Open Moments search and trending drawer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-200 bg-neutral-50 text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-300 dark:hover:text-white lg:hidden"
+              >
+                <Search className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-purple-600 text-xs font-semibold text-white">
+                {user.initials}
+              </span>
+            </div>
           </div>
 
           <div
@@ -366,7 +388,7 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
 
       <aside
         aria-label="Moments discovery sidebar"
-        className="min-h-0 space-y-4 overflow-y-auto bg-white p-4 dark:bg-black"
+        className="hidden min-h-0 space-y-4 overflow-y-auto bg-white p-4 dark:bg-black lg:block"
       >
         <div className="relative">
           <Search
@@ -561,6 +583,109 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {searchDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Search Moments and Trending"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setSearchDrawerOpen(false);
+            }
+          }}
+          className="fixed inset-0 z-50 flex justify-end bg-black/75 lg:hidden"
+        >
+          <div className="flex h-full w-full max-w-sm flex-col overflow-y-auto border-l border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+                Search &amp; Trending
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSearchDrawerOpen(false)}
+                aria-label="Close search and trending drawer"
+                className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-[#121212]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-500"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search Moments"
+                  aria-label="Mobile search Moments"
+                  className="w-full rounded-full border border-neutral-200 bg-neutral-50 py-2 pr-4 pl-9 text-sm text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-950 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white"
+                />
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]">
+                <h3 className="font-display text-sm font-bold text-neutral-950 dark:text-white">
+                  Trending
+                </h3>
+                <ul className="mt-3 space-y-3">
+                  {trending.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTopic((prev) =>
+                            prev === item.title ? null : item.title
+                          );
+                          setSearchDrawerOpen(false);
+                        }}
+                        className="block w-full text-left"
+                      >
+                        <p className="text-[11px] text-neutral-500">{item.category}</p>
+                        <p className="text-sm font-semibold text-neutral-950 hover:underline dark:text-white">
+                          {item.title}
+                        </p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]">
+                <h3 className="font-display text-sm font-bold text-neutral-950 dark:text-white">
+                  Topics
+                </h3>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {topics.map((topic) => {
+                    const active = selectedTopic === topic;
+                    return (
+                      <button
+                        key={topic}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTopic((prev) => (prev === topic ? null : topic));
+                          setSearchDrawerOpen(false);
+                        }}
+                        aria-pressed={active}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                          active
+                            ? "border-neutral-950 bg-neutral-950 text-white dark:border-white dark:bg-white dark:text-black"
+                            : "border-neutral-200 text-neutral-700 hover:border-neutral-400 dark:border-[#262626] dark:text-neutral-300 dark:hover:border-neutral-600"
+                        }`}
+                      >
+                        {topic}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

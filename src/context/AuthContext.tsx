@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { CURRENT_USER, DEMO_ADMIN_USER } from "../data/mockData";
 import {
   isSupabaseConfigured,
@@ -8,6 +8,71 @@ import {
   signUpWithSupabase,
 } from "../services/supabaseClient";
 import type { AuthSession, UserProfile, UserRole } from "../types/niexcord";
+
+const PROFILE_STORAGE_KEY = "niexcord_auth_profile_v1";
+
+interface PersistedUserProfile {
+  id: string;
+  displayName: string;
+  username: string;
+  role: UserRole;
+  initials: string;
+  email: string;
+  shareUrl: string;
+  verified: boolean;
+}
+
+function loadPersistedSession(): AuthSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedUserProfile>;
+    if (!parsed.displayName || !parsed.username || !parsed.role || !parsed.initials) {
+      return null;
+    }
+    const role: UserRole = parsed.role === "admin" ? "admin" : "user";
+    return {
+      provider: "local",
+      token: `restored-session-${Date.now()}`,
+      user: {
+        id: parsed.id || `${role}-${parsed.username}`,
+        displayName: parsed.displayName,
+        handle: parsed.username,
+        role,
+        initials: parsed.initials,
+        email: parsed.email || `${parsed.username}@niexcord.app`,
+        shareUrl: parsed.shareUrl || `niexcord.app/u/${parsed.username}`,
+        verified: Boolean(parsed.verified ?? true),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistUserProfile(user: UserProfile | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!user) {
+      window.localStorage.removeItem(PROFILE_STORAGE_KEY);
+      return;
+    }
+    const payload: PersistedUserProfile = {
+      id: user.id,
+      displayName: user.displayName,
+      username: user.handle,
+      role: user.role,
+      initials: user.initials,
+      email: user.email,
+      shareUrl: user.shareUrl,
+      verified: user.verified,
+    };
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or sandbox errors
+  }
+}
 
 interface AuthContextValue {
   session: AuthSession | null;
@@ -36,9 +101,13 @@ function getApiBaseUrl(): string {
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [session, setSession] = useState<AuthSession | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(() => loadPersistedSession());
   const [isLoading, setIsLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    persistUserProfile(session?.user ?? null);
+  }, [session]);
 
   const clearError = () => setAuthError(null);
 
