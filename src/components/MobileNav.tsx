@@ -1,10 +1,8 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   Aperture,
-  Bell,
   CalendarCheck2,
   HardDrive,
-  Menu,
   MessageCircle,
   Settings,
   ShieldAlert,
@@ -13,27 +11,24 @@ import {
   Video,
   X,
 } from "lucide-react";
-import type { RoutePath, ThemeMode, UserProfile } from "../types/niexcord";
+import type { RoutePath, UserProfile } from "../types/niexcord";
 import { NiexAIEmblem, NiexLogo } from "./NiexLogo";
-import { ThemeToggle } from "./ThemeToggle";
 
 interface MobileNavProps {
   currentRoute: RoutePath;
   onNavigate: (route: RoutePath) => void;
   user: UserProfile;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
+  drawerOpen: boolean;
+  onCloseDrawer: () => void;
 }
 
 export const MobileNav: React.FC<MobileNavProps> = ({
   currentRoute,
   onNavigate,
   user,
-  theme,
-  onToggleTheme,
+  drawerOpen,
+  onCloseDrawer,
 }) => {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
   const bottomTabs: { label: string; route: RoutePath; icon: React.ReactNode }[] = [
     { label: "Chats", route: "/chats", icon: <MessageCircle className="h-4 w-4" aria-hidden="true" /> },
     { label: "Docks", route: "/docks", icon: <Users className="h-4 w-4" aria-hidden="true" /> },
@@ -45,7 +40,6 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const allRoutes: { label: string; route: RoutePath; icon: React.ReactNode }[] = [
     ...bottomTabs,
     { label: "Meetings", route: "/meetings", icon: <Video className="h-4 w-4" aria-hidden="true" /> },
-    { label: "Notifications", route: "/notifications", icon: <Bell className="h-4 w-4" aria-hidden="true" /> },
     { label: "Drive", route: "/drive", icon: <HardDrive className="h-4 w-4" aria-hidden="true" /> },
     { label: "Premium", route: "/premium", icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" /> },
     { label: "Settings", route: "/settings", icon: <Settings className="h-4 w-4" aria-hidden="true" /> },
@@ -61,24 +55,6 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-3 dark:border-[#262626] dark:bg-black md:hidden">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open navigation menu"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-[#121212]"
-          >
-            <Menu className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <NiexLogo size={22} />
-          <span className="font-display text-sm font-bold text-neutral-950 dark:text-white">
-            Niexcord
-          </span>
-        </div>
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-      </header>
-
       {drawerOpen && (
         <div
           role="dialog"
@@ -88,7 +64,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         >
           <div
             className="fixed inset-0 bg-black/70"
-            onClick={() => setDrawerOpen(false)}
+            onClick={onCloseDrawer}
             aria-hidden="true"
           />
           <div className="relative z-10 flex w-72 max-w-[85vw] flex-col justify-between border-r border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black">
@@ -102,7 +78,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={onCloseDrawer}
                   aria-label="Close navigation menu"
                   className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-[#121212]"
                 >
@@ -118,7 +94,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                       type="button"
                       onClick={() => {
                         onNavigate(item.route);
-                        setDrawerOpen(false);
+                        onCloseDrawer();
                       }}
                       aria-current={active ? "page" : undefined}
                       className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${

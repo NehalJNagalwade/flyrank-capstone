@@ -14,6 +14,7 @@ import {
   Shield,
   Square,
   SquarePen,
+  Wrench,
   X,
 } from "lucide-react";
 import {
@@ -21,15 +22,22 @@ import {
   NIEX_AI_PROMPT_PRESETS,
 } from "../config/niexAiConfig";
 import { streamNiexAIPrompt } from "../services/niexAiService";
+import { queryWorkspaceOverviewTool } from "../tools/niexTools";
 import type {
+  CalendarEvent,
+  CreateWorkspaceTaskInput,
+  Dock,
   NiexAIChatSession,
   NiexAIMessage,
   NiexAIReminder,
+  NiexToolPart,
   ThemeMode,
   UserProfile,
+  WorkspaceTask,
 } from "../types/niexcord";
 import { NiexAIEmblem } from "../components/NiexLogo";
 import { StreamingMarkdown } from "../components/StreamingMarkdown";
+import { ToolCallCard } from "../components/ToolCallCard";
 
 interface NiexAIPageProps {
   user: UserProfile;
@@ -37,13 +45,28 @@ interface NiexAIPageProps {
   theme: ThemeMode;
   sessions: NiexAIChatSession[];
   reminders: NiexAIReminder[];
+  tasks: WorkspaceTask[];
+  events: CalendarEvent[];
+  docks: Dock[];
   onUpdateSessions: (sessions: NiexAIChatSession[]) => void;
   onAddReminder: (title: string, timeLabel: string) => void;
   onToggleReminder: (reminderId: string) => void;
+  onAddTask: (title: string, workspace: "Personal" | "Team") => void;
+  onOpenWorkspace: () => void;
   onBackToChats: () => void;
 }
 
 type ContextPanelTab = "tasks" | "privacy" | "reminders" | "memory";
+
+function upsertToolPart(
+  existing: NiexToolPart[] | undefined,
+  incoming: NiexToolPart
+): NiexToolPart[] {
+  const list = existing ?? [];
+  const idx = list.findIndex((item) => item.toolCallId === incoming.toolCallId);
+  if (idx === -1) return [...list, incoming];
+  return list.map((item, i) => (i === idx ? incoming : item));
+}
 
 export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   user,
@@ -51,9 +74,14 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   theme,
   sessions,
   reminders,
+  tasks,
+  events,
+  docks,
   onUpdateSessions,
   onAddReminder,
   onToggleReminder,
+  onAddTask,
+  onOpenWorkspace,
   onBackToChats,
 }) => {
   const [activeSessionId, setActiveSessionId] = useState<string>(sessions[0]?.id ?? "");
@@ -135,9 +163,29 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     setStreamingMessageId(null);
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const trimmed = promptInput.trim();
+  const patchMessageToolPart = (
+    sessionId: string,
+    messageId: string,
+    toolPart: NiexToolPart
+  ) => {
+    const nextSessions = sessionsRef.current.map((s) =>
+      s.id === sessionId
+        ? {
+            ...s,
+            messages: s.messages.map((m) =>
+              m.id === messageId
+                ? { ...m, toolParts: upsertToolPart(m.toolParts, toolPart) }
+                : m
+            ),
+          }
+        : s
+    );
+    sessionsRef.current = nextSessions;
+    onUpdateSessions(nextSessions);
+  };
+
+  const executePrompt = async (rawText: string) => {
+    const trimmed = rawText.trim();
     if (!trimmed || isStreaming || !activeSession) return;
 
     const targetSessionId = activeSession.id;
@@ -156,6 +204,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
       content: "",
       timestamp: "Just now",
       model: NIEX_AI_MODEL_CONFIG.model,
+      toolParts: [],
     };
 
     const nextTitle =
@@ -191,6 +240,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     abortControllerRef.current = controller;
 
     let accumulated = "";
+    let sawToolPart = false;
     try {
       const result = await streamNiexAIPrompt({
         message: trimmed,
@@ -198,6 +248,11 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
         authToken,
         history: historyForRequest,
         signal: controller.signal,
+        toolContext: { tasks, events, docks },
+        onToolPart: (toolPart) => {
+          sawToolPart = true;
+          patchMessageToolPart(targetSessionId, assistantMsgId, toolPart);
+        },
         onToken: (token) => {
           accumulated += token;
           const nextSessions = sessionsRef.current.map((s) =>
@@ -224,7 +279,8 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                 m.id === assistantMsgId
                   ? {
                       ...m,
-                      content: finalContent || "(Stopped)",
+                      content:
+                        finalContent || (sawToolPart ? "" : "(Stopped)"),
                       model: result.model,
                     }
                   : m
@@ -247,6 +303,91 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     }
   };
 
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    await executePrompt(promptInput);
+  };
+
+  const handleRetryTool = async (
+    sessionId: string,
+    messageId: string,
+    part: NiexToolPart
+  ) => {
+    if (part.toolName !== "queryWorkspaceOverviewTool") return;
+
+    const retryInput = {
+      scope: part.input?.scope ?? "all",
+      simulateError: false,
+    } as const;
+
+    patchMessageToolPart(sessionId, messageId, {
+      toolCallId: part.toolCallId,
+      toolName: "queryWorkspaceOverviewTool",
+      state: "input-available",
+      input: retryInput,
+    });
+
+    try {
+      const output = await queryWorkspaceOverviewTool.execute(retryInput, {
+        tasks,
+        events,
+        docks,
+      });
+      patchMessageToolPart(sessionId, messageId, {
+        toolCallId: part.toolCallId,
+        toolName: "queryWorkspaceOverviewTool",
+        state: "output-available",
+        input: retryInput,
+        output,
+      });
+    } catch (err: unknown) {
+      patchMessageToolPart(sessionId, messageId, {
+        toolCallId: part.toolCallId,
+        toolName: "queryWorkspaceOverviewTool",
+        state: "output-error",
+        input: retryInput,
+        errorText: err instanceof Error ? err.message : "Retry failed.",
+      });
+    }
+  };
+
+  const handleConfirmTask = (
+    sessionId: string,
+    messageId: string,
+    toolCallId: string,
+    input: CreateWorkspaceTaskInput
+  ) => {
+    onAddTask(input.title, "Personal");
+    patchMessageToolPart(sessionId, messageId, {
+      toolCallId,
+      toolName: "createWorkspaceTaskTool",
+      state: "output-available",
+      input,
+      output: {
+        taskId: `confirmed-${Date.now()}`,
+        title: input.title,
+        priority: input.priority,
+        dueDate: input.dueDate,
+        confirmationState: "confirmed",
+      },
+    });
+  };
+
+  const handleCancelTask = (
+    sessionId: string,
+    messageId: string,
+    part: NiexToolPart
+  ) => {
+    if (part.toolName !== "createWorkspaceTaskTool" || !part.output) return;
+    patchMessageToolPart(sessionId, messageId, {
+      ...part,
+      output: {
+        ...part.output,
+        confirmationState: "cancelled",
+      },
+    });
+  };
+
   const handleReminderSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!reminderInput.trim()) return;
@@ -255,7 +396,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[230px_1fr_290px]">
+    <div className="grid h-full min-h-0 min-w-0 grid-cols-1 overflow-x-hidden lg:grid-cols-[230px_1fr_290px]">
       <aside
         aria-label="Niex AI conversations"
         className="hidden flex-col justify-between border-r border-neutral-200 bg-white p-3 dark:border-[#262626] dark:bg-black lg:flex"
@@ -456,10 +597,11 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => setPromptInput(preset.prompt)}
-                    className="rounded-full border border-neutral-200 bg-neutral-50 px-3.5 py-1.5 text-xs text-neutral-700 transition-colors hover:border-neutral-400 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-300 dark:hover:border-neutral-600"
+                    onClick={() => void executePrompt(preset.prompt)}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-200 bg-neutral-50 px-3.5 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:border-neutral-400 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-300 dark:hover:border-neutral-600"
                   >
-                    {preset.label}
+                    <Wrench className="h-3 w-3 text-neutral-500" aria-hidden="true" />
+                    <span>{preset.label}</span>
                   </button>
                 ))}
               </div>
@@ -468,8 +610,9 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
             <div className="mx-auto max-w-2xl space-y-4">
               {activeSession.messages.map((msg) => {
                 const isThisBubbleStreaming = msg.id === streamingMessageId;
+                const hasToolParts = Boolean(msg.toolParts && msg.toolParts.length > 0);
                 const isThinkingState =
-                  isThisBubbleStreaming && msg.content.length === 0;
+                  isThisBubbleStreaming && msg.content.length === 0 && !hasToolParts;
 
                 return (
                   <div
@@ -478,34 +621,56 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                       msg.role === "user" ? "items-end" : "items-start"
                     }`}
                   >
-                    <div
-                      className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm sm:max-w-[85%] ${
-                        msg.role === "user"
-                          ? "bg-neutral-950 text-white whitespace-pre-wrap dark:bg-white dark:text-black"
-                          : "border border-neutral-200 bg-neutral-50 text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-100"
-                      }`}
-                    >
-                      {msg.role === "user" ? (
-                        msg.content
-                      ) : isThinkingState ? (
-                        <div
-                          role="status"
-                          aria-live="polite"
-                          className="inline-flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="h-2 w-2 animate-pulse rounded-full bg-neutral-950 dark:bg-white"
+                    {msg.role === "user" ? (
+                      <div className="max-w-[92%] rounded-2xl bg-neutral-950 px-4 py-3 text-sm whitespace-pre-wrap text-white dark:bg-white dark:text-black sm:max-w-[85%]">
+                        {msg.content}
+                      </div>
+                    ) : (
+                      <div className="w-full max-w-full space-y-2.5 sm:max-w-[92%]">
+                        {msg.toolParts?.map((part) => (
+                          <ToolCallCard
+                            key={part.toolCallId}
+                            part={part}
+                            onRetryTool={(p) =>
+                              void handleRetryTool(activeSession.id, msg.id, p)
+                            }
+                            onConfirmTask={(toolCallId, input) =>
+                              handleConfirmTask(activeSession.id, msg.id, toolCallId, input)
+                            }
+                            onCancelTask={(toolCallId) => {
+                              const target = msg.toolParts?.find(
+                                (p) => p.toolCallId === toolCallId
+                              );
+                              if (target) handleCancelTask(activeSession.id, msg.id, target);
+                            }}
+                            onOpenWorkspace={onOpenWorkspace}
                           />
-                          <span>Niex AI is thinking...</span>
-                        </div>
-                      ) : (
-                        <StreamingMarkdown
-                          content={msg.content}
-                          isStreaming={isThisBubbleStreaming}
-                        />
-                      )}
-                    </div>
+                        ))}
+
+                        {(isThinkingState || msg.content.length > 0) && (
+                          <div className="rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-100">
+                            {isThinkingState ? (
+                              <div
+                                role="status"
+                                aria-live="polite"
+                                className="inline-flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className="h-2 w-2 animate-pulse rounded-full bg-neutral-950 dark:bg-white"
+                                />
+                                <span>Niex AI is thinking...</span>
+                              </div>
+                            ) : (
+                              <StreamingMarkdown
+                                content={msg.content}
+                                isStreaming={isThisBubbleStreaming}
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <span className="mt-1 text-[11px] text-neutral-500">
                       {msg.role === "assistant" && msg.model ? `${msg.model} · ` : ""}
                       {msg.timestamp}
@@ -524,7 +689,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
         </div>
 
         {!isPinnedToBottom && (
-          <div className="pointer-events-none absolute right-0 bottom-20 left-0 flex justify-center">
+          <div className="pointer-events-none absolute right-0 bottom-28 left-0 flex justify-center">
             <button
               type="button"
               onClick={handleJumpToLatest}
@@ -538,6 +703,23 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
         )}
 
         <div className="px-3 pt-2 pb-4 sm:px-5">
+          {activeSession && activeSession.messages.length > 0 && (
+            <div className="mx-auto mb-2 flex max-w-2xl flex-wrap items-center gap-1.5">
+              {NIEX_AI_PROMPT_PRESETS.slice(0, 3).map((preset) => (
+                <button
+                  key={`quick-${preset.id}`}
+                  type="button"
+                  disabled={isStreaming}
+                  onClick={() => void executePrompt(preset.prompt)}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-700 transition-colors hover:border-neutral-400 disabled:opacity-50 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-300 dark:hover:border-neutral-600"
+                >
+                  <Wrench className="h-3 w-3 text-neutral-500" aria-hidden="true" />
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <form
             onSubmit={handleSubmit}
             className="mx-auto flex max-w-2xl items-center gap-2 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 dark:border-[#262626] dark:bg-[#121212] sm:px-3"
@@ -746,8 +928,8 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                   Workspace Sync Ready
                 </p>
                 <p className="mt-1.5">
-                  Ask Niex AI to break down December 2026 sprint tasks into focused 90-minute
-                  blocks.
+                  Use <strong>Run Workspace Tool</strong> to inspect tasks &amp; calendar
+                  events or stage new tasks with confirmation gating.
                 </p>
               </div>
             )}

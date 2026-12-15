@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   Aperture,
-  Bell,
   CalendarCheck2,
   ChevronDown,
   ChevronUp,
@@ -13,17 +12,13 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import type { NotificationItem, RoutePath, ThemeMode, UserProfile } from "../types/niexcord";
+import type { RoutePath, UserProfile } from "../types/niexcord";
 import { NiexAIEmblem, NiexLogo } from "./NiexLogo";
-import { ThemeToggle } from "./ThemeToggle";
 
 interface SidebarProps {
   currentRoute: RoutePath;
   onNavigate: (route: RoutePath) => void;
   user: UserProfile;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-  notifications: NotificationItem[];
 }
 
 interface NavItemConfig {
@@ -36,12 +31,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentRoute,
   onNavigate,
   user,
-  theme,
-  onToggleTheme,
-  notifications,
 }) => {
   const [moreExpanded, setMoreExpanded] = useState(true);
-  const unreadCount = notifications.filter((item) => !item.read).length;
 
   const primaryItems: NavItemConfig[] = [
     { label: "Chats", route: "/chats", icon: <MessageCircle className="h-4 w-4" aria-hidden="true" /> },
@@ -88,7 +79,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               Niexcord
             </span>
           </button>
-          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>
 
         <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
@@ -112,28 +102,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             );
           })}
-
-          <button
-            type="button"
-            onClick={() => onNavigate("/notifications")}
-            aria-current={currentRoute === "/notifications" ? "page" : undefined}
-            aria-label={`Navigate to Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
-            className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-              currentRoute === "/notifications"
-                ? "bg-neutral-100 text-neutral-950 dark:bg-[#171717] dark:text-white"
-                : "text-neutral-600 hover:bg-neutral-100/70 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-[#121212] dark:hover:text-white"
-            }`}
-          >
-            <span className="flex items-center gap-3 whitespace-nowrap">
-              <Bell className="h-4 w-4" aria-hidden="true" />
-              <span>Notifications</span>
-            </span>
-            {unreadCount > 0 && (
-              <span className="font-mono-tabular text-xs font-semibold text-neutral-950 dark:text-white">
-                {unreadCount}
-              </span>
-            )}
-          </button>
         </nav>
 
         <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-[#262626]">

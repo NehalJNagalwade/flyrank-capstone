@@ -4,6 +4,12 @@ import {
   NIEX_AI_SYSTEM_PROMPT,
   buildNiexFallbackMarkdown,
 } from "../src/config/niexAiConfig";
+import {
+  createWorkspaceTaskTool,
+  detectRequestedTool,
+  queryWorkspaceOverviewTool,
+} from "../src/tools/niexTools";
+import type { NiexToolPart } from "../src/types/niexcord";
 
 interface ServerlessRequest {
   method?: string;
@@ -33,6 +39,10 @@ function writeSseToken(res: ServerlessResponse, token: string): void {
   res.write(`data: ${JSON.stringify({ token })}\n\n`);
 }
 
+function writeSseToolPart(res: ServerlessResponse, toolPart: NiexToolPart): void {
+  res.write(`data: ${JSON.stringify({ toolPart })}\n\n`);
+}
+
 async function streamFallbackTokens(
   res: ServerlessResponse,
   fullText: string,
@@ -44,6 +54,107 @@ async function streamFallbackTokens(
     writeSseToken(res, token);
     await new Promise<void>((resolve) => setTimeout(resolve, 14));
   }
+}
+
+async function streamDetectedTool(
+  res: ServerlessResponse,
+  rawMessage: string,
+  isAborted: () => boolean
+): Promise<boolean> {
+  const detected = detectRequestedTool(rawMessage);
+  if (!detected) return false;
+
+  const toolCallId = `tool-${Date.now()}`;
+
+  if (detected.toolName === "queryWorkspaceOverviewTool") {
+    writeSseToolPart(res, {
+      toolCallId,
+      toolName: "queryWorkspaceOverviewTool",
+      state: "input-streaming",
+      partialInputText: `Preparing scope="${detected.input.scope}"${
+        detected.input.simulateError ? ', simulateError=true' : ""
+      }...`,
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 55));
+    if (isAborted()) return true;
+
+    const validatedInput = queryWorkspaceOverviewTool.inputSchema.parse(detected.input);
+    writeSseToolPart(res, {
+      toolCallId,
+      toolName: "queryWorkspaceOverviewTool",
+      state: "input-available",
+      input: validatedInput,
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 55));
+    if (isAborted()) return true;
+
+    try {
+      const output = await queryWorkspaceOverviewTool.execute(validatedInput);
+      writeSseToolPart(res, {
+        toolCallId,
+        toolName: "queryWorkspaceOverviewTool",
+        state: "output-available",
+        input: validatedInput,
+        output,
+      });
+      await streamFallbackTokens(
+        res,
+        `Loaded **${output.metrics.dueTasksCount} due tasks** and **${output.metrics.upcomingEventsCount} upcoming events** in your Workspace Overview.`,
+        isAborted
+      );
+    } catch (err: unknown) {
+      writeSseToolPart(res, {
+        toolCallId,
+        toolName: "queryWorkspaceOverviewTool",
+        state: "output-error",
+        input: validatedInput,
+        errorText:
+          err instanceof Error
+            ? err.message
+            : "Workspace tool execution failed unexpectedly.",
+      });
+      await streamFallbackTokens(
+        res,
+        "The Workspace telemetry query hit an error. Use **Retry Tool** on the card above to re-run without simulation.",
+        isAborted
+      );
+    }
+    return true;
+  }
+
+  writeSseToolPart(res, {
+    toolCallId,
+    toolName: "createWorkspaceTaskTool",
+    state: "input-streaming",
+    partialInputText: `Staging task title="${detected.input.title}", priority="${detected.input.priority}"...`,
+  });
+  await new Promise<void>((resolve) => setTimeout(resolve, 55));
+  if (isAborted()) return true;
+
+  const validatedTask = createWorkspaceTaskTool.inputSchema.parse(detected.input);
+  writeSseToolPart(res, {
+    toolCallId,
+    toolName: "createWorkspaceTaskTool",
+    state: "input-available",
+    input: validatedTask,
+  });
+  await new Promise<void>((resolve) => setTimeout(resolve, 55));
+  if (isAborted()) return true;
+
+  const output = await createWorkspaceTaskTool.execute(validatedTask);
+  writeSseToolPart(res, {
+    toolCallId,
+    toolName: "createWorkspaceTaskTool",
+    state: "output-available",
+    input: validatedTask,
+    output,
+  });
+  await streamFallbackTokens(
+    res,
+    "Review the staged task above and click **Confirm & Add Task** to add it to Workspace.",
+    isAborted
+  );
+  return true;
 }
 
 export default async function handler(
@@ -104,6 +215,15 @@ export default async function handler(
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
+
+  const handledByTool = await streamDetectedTool(res, rawMessage, () => clientClosed);
+  if (handledByTool) {
+    if (!clientClosed) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+    return;
+  }
 
   if (!hasValidGeminiKey()) {
     await streamFallbackTokens(

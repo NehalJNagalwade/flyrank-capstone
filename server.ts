@@ -9,6 +9,12 @@ import {
   NIEX_AI_SYSTEM_PROMPT,
   buildNiexFallbackMarkdown,
 } from "./src/config/niexAiConfig";
+import {
+  createWorkspaceTaskTool,
+  detectRequestedTool,
+  queryWorkspaceOverviewTool,
+} from "./src/tools/niexTools";
+import type { NiexToolPart } from "./src/types/niexcord";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -249,8 +255,12 @@ app.post("/api/niex-ai", async (req, res) => {
       res.write(`data: ${JSON.stringify({ token })}\n\n`);
     };
 
-    const streamFallback = async () => {
-      const text = buildNiexFallbackMarkdown(rawMessage, userHandle);
+    const writeToolPart = (toolPart: NiexToolPart) => {
+      res.write(`data: ${JSON.stringify({ toolPart })}\n\n`);
+    };
+
+    const streamFallback = async (customText?: string) => {
+      const text = customText ?? buildNiexFallbackMarkdown(rawMessage, userHandle);
       const tokens = text.match(/\S+\s*|\n+/g) ?? [text];
       for (const token of tokens) {
         if (clientClosed) return;
@@ -258,6 +268,98 @@ app.post("/api/niex-ai", async (req, res) => {
         await new Promise<void>((resolve) => setTimeout(resolve, 14));
       }
     };
+
+    const detectedTool = detectRequestedTool(rawMessage);
+    if (detectedTool) {
+      const toolCallId = `tool-${Date.now()}`;
+      if (detectedTool.toolName === "queryWorkspaceOverviewTool") {
+        writeToolPart({
+          toolCallId,
+          toolName: "queryWorkspaceOverviewTool",
+          state: "input-streaming",
+          partialInputText: `Preparing scope="${detectedTool.input.scope}"${
+            detectedTool.input.simulateError ? ', simulateError=true' : ""
+          }...`,
+        });
+        await new Promise<void>((resolve) => setTimeout(resolve, 55));
+        if (!clientClosed) {
+          const validatedInput = queryWorkspaceOverviewTool.inputSchema.parse(detectedTool.input);
+          writeToolPart({
+            toolCallId,
+            toolName: "queryWorkspaceOverviewTool",
+            state: "input-available",
+            input: validatedInput,
+          });
+          await new Promise<void>((resolve) => setTimeout(resolve, 55));
+          if (!clientClosed) {
+            try {
+              const output = await queryWorkspaceOverviewTool.execute(validatedInput);
+              writeToolPart({
+                toolCallId,
+                toolName: "queryWorkspaceOverviewTool",
+                state: "output-available",
+                input: validatedInput,
+                output,
+              });
+              await streamFallback(
+                `Loaded **${output.metrics.dueTasksCount} due tasks** and **${output.metrics.upcomingEventsCount} upcoming events** in your Workspace Overview.`
+              );
+            } catch (err: unknown) {
+              writeToolPart({
+                toolCallId,
+                toolName: "queryWorkspaceOverviewTool",
+                state: "output-error",
+                input: validatedInput,
+                errorText:
+                  err instanceof Error
+                    ? err.message
+                    : "Workspace tool execution failed unexpectedly.",
+              });
+              await streamFallback(
+                "The Workspace telemetry query hit an error. Use **Retry Tool** on the card above to re-run without simulation."
+              );
+            }
+          }
+        }
+      } else {
+        writeToolPart({
+          toolCallId,
+          toolName: "createWorkspaceTaskTool",
+          state: "input-streaming",
+          partialInputText: `Staging task title="${detectedTool.input.title}", priority="${detectedTool.input.priority}"...`,
+        });
+        await new Promise<void>((resolve) => setTimeout(resolve, 55));
+        if (!clientClosed) {
+          const validatedTask = createWorkspaceTaskTool.inputSchema.parse(detectedTool.input);
+          writeToolPart({
+            toolCallId,
+            toolName: "createWorkspaceTaskTool",
+            state: "input-available",
+            input: validatedTask,
+          });
+          await new Promise<void>((resolve) => setTimeout(resolve, 55));
+          if (!clientClosed) {
+            const output = await createWorkspaceTaskTool.execute(validatedTask);
+            writeToolPart({
+              toolCallId,
+              toolName: "createWorkspaceTaskTool",
+              state: "output-available",
+              input: validatedTask,
+              output,
+            });
+            await streamFallback(
+              "Review the staged task above and click **Confirm & Add Task** to add it to Workspace."
+            );
+          }
+        }
+      }
+
+      if (!clientClosed) {
+        res.write("data: [DONE]\n\n");
+        res.end();
+      }
+      return;
+    }
 
     const ai = getGeminiClient();
     if (!ai) {

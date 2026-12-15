@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { PlaygroundDemo } from "../../playground/PlaygroundDemo";
 import { StreamingMarkdown } from "../components/StreamingMarkdown";
+import { ToolCallCard } from "../components/ToolCallCard";
 import App from "../App";
 
 function createJsonResponse(payload: unknown, ok = true, status = 200): Response {
@@ -594,5 +595,224 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
     expect(screen.queryByText("streaming...")).not.toBeInTheDocument();
     expect(screen.getByText("complete bold")).toBeInTheDocument();
   });
+
+  it("renders all 4 ToolCallCard lifecycle states cleanly without raw JSON", () => {
+    const onRetry = jest.fn();
+    const onOpenWorkspace = jest.fn();
+
+    const { rerender } = render(
+      <ToolCallCard
+        part={{
+          toolCallId: "t-1",
+          toolName: "queryWorkspaceOverviewTool",
+          state: "input-streaming",
+          partialInputText: 'Preparing scope="all"...',
+        }}
+        onRetryTool={onRetry}
+        onOpenWorkspace={onOpenWorkspace}
+      />
+    );
+    expect(screen.getByText("Building parameters")).toBeInTheDocument();
+    expect(screen.getByText('Preparing scope="all"...')).toBeInTheDocument();
+
+    rerender(
+      <ToolCallCard
+        part={{
+          toolCallId: "t-1",
+          toolName: "queryWorkspaceOverviewTool",
+          state: "input-available",
+          input: { scope: "all", simulateError: false },
+        }}
+        onRetryTool={onRetry}
+        onOpenWorkspace={onOpenWorkspace}
+      />
+    );
+    expect(screen.getByText("Running validated tool")).toBeInTheDocument();
+    expect(screen.getByText("all")).toBeInTheDocument();
+
+    rerender(
+      <ToolCallCard
+        part={{
+          toolCallId: "t-1",
+          toolName: "queryWorkspaceOverviewTool",
+          state: "output-available",
+          input: { scope: "all", simulateError: false },
+          output: {
+            scope: "all",
+            generatedAt: "Just now",
+            metrics: {
+              dueTasksCount: 2,
+              completedTasksCount: 1,
+              upcomingEventsCount: 3,
+              activeDocksCount: 2,
+            },
+            tasks: [
+              {
+                id: "task-1",
+                title: "Ship FE-07 Zod tool cards",
+                dueLabel: "Today",
+                status: "Due",
+                workspace: "Personal",
+              },
+            ],
+            events: [
+              {
+                id: "evt-1",
+                title: "Design Critique",
+                date: "2026-12-14",
+                time: "02:00 PM",
+                category: "Focus",
+              },
+            ],
+            dockActivity: [
+              {
+                dockId: "dock-1",
+                dockName: "Niexcord Official",
+                unreadLabel: "10 new messages",
+                lastActivity: "2w",
+              },
+            ],
+          },
+        }}
+        onRetryTool={onRetry}
+        onOpenWorkspace={onOpenWorkspace}
+      />
+    );
+    expect(screen.getByText("Workspace Overview")).toBeInTheDocument();
+    expect(screen.getByText("Ship FE-07 Zod tool cards")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Workspace from tool result" }));
+    expect(onOpenWorkspace).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ToolCallCard
+        part={{
+          toolCallId: "t-1",
+          toolName: "queryWorkspaceOverviewTool",
+          state: "output-error",
+          input: { scope: "all", simulateError: true },
+          errorText: "Workspace telemetry sync failed (simulated).",
+        }}
+        onRetryTool={onRetry}
+      />
+    );
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry tool execution" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves Notifications to the top header Bell, supports Workspace Today/Calendar/Notes tabs, and runs Niex AI tools with Retry & Confirm gating", async () => {
+    const encoder = new TextEncoder();
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/auth/login")) {
+        return createJsonResponse({
+          user: {
+            id: "user-neix",
+            handle: "neix",
+            displayName: "Nehal Nagalwade",
+            email: "neix@niexcord.app",
+            role: "user",
+          },
+          token: "mock-token",
+          provider: "local",
+        });
+      }
+
+      if (url.includes("/api/niex-ai")) {
+        const body = init?.body ? (JSON.parse(String(init.body)) as { message?: string }) : {};
+        const msg = (body.message ?? "").toLowerCase();
+
+        const sseFrames = msg.includes("error")
+          ? [
+              'data: {"toolPart":{"toolCallId":"tool-err-1","toolName":"queryWorkspaceOverviewTool","state":"input-streaming","partialInputText":"Preparing scope=\\"all\\", simulateError=true..."}}\n\n',
+              'data: {"toolPart":{"toolCallId":"tool-err-1","toolName":"queryWorkspaceOverviewTool","state":"input-available","input":{"scope":"all","simulateError":true}}}\n\n',
+              'data: {"toolPart":{"toolCallId":"tool-err-1","toolName":"queryWorkspaceOverviewTool","state":"output-error","input":{"scope":"all","simulateError":true},"errorText":"Workspace telemetry sync failed (simulated)."}}\n\n',
+              'data: {"token":"Tool failed. Use **Retry Tool** above."}\n\n',
+              "data: [DONE]\n\n",
+            ]
+          : [
+              'data: {"toolPart":{"toolCallId":"tool-task-1","toolName":"createWorkspaceTaskTool","state":"input-streaming","partialInputText":"Staging task..."}}\n\n',
+              'data: {"toolPart":{"toolCallId":"tool-task-1","toolName":"createWorkspaceTaskTool","state":"input-available","input":{"title":"Finalize December 2026 release checklist","priority":"high","dueDate":"Dec 16, 2026"}}}\n\n',
+              'data: {"toolPart":{"toolCallId":"tool-task-1","toolName":"createWorkspaceTaskTool","state":"output-available","input":{"title":"Finalize December 2026 release checklist","priority":"high","dueDate":"Dec 16, 2026"},"output":{"taskId":"staged-1","title":"Finalize December 2026 release checklist","priority":"high","dueDate":"Dec 16, 2026","confirmationState":"awaiting"}}}\n\n',
+              'data: {"token":"Confirm or cancel the staged task above."}\n\n',
+              "data: [DONE]\n\n",
+            ];
+
+        let idx = 0;
+        const mockReader = {
+          read: jest.fn(async (): Promise<{ done: boolean; value?: Uint8Array }> => {
+            if (idx >= sseFrames.length) return { done: true };
+            const frame = sseFrames[idx++];
+            return { done: false, value: encoder.encode(frame) };
+          }),
+          cancel: jest.fn(async () => undefined),
+        };
+
+        return {
+          ok: true,
+          status: 200,
+          body: { getReader: () => mockReader },
+        } as unknown as Response;
+      }
+
+      return createJsonResponse({}, false, 404);
+    }) as jest.Mock;
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText("Primary sidebar")).toBeInTheDocument();
+    });
+
+    // 1. Notifications removed from left sidebar, placed in top header bar Bell icon
+    const sidebar = screen.getByLabelText("Primary sidebar");
+    expect(within(sidebar).queryByRole("button", { name: /Notifications/i })).not.toBeInTheDocument();
+
+    const topBar = screen.getByLabelText("Top application bar");
+    const bellBtn = within(topBar).getByRole("button", { name: /Navigate to Notifications/i });
+    expect(bellBtn).toBeInTheDocument();
+
+    // 2. Navigate to Workspace and verify Today | Calendar | Notes sub-tabs
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Navigate to Workspace" }));
+    const workspaceTabs = screen.getByRole("tablist", { name: "Workspace sections" });
+    expect(within(workspaceTabs).getByRole("tab", { name: "Today" })).toBeInTheDocument();
+    expect(within(workspaceTabs).getByRole("tab", { name: "Calendar" })).toBeInTheDocument();
+    expect(within(workspaceTabs).getByRole("tab", { name: "Notes" })).toBeInTheDocument();
+    fireEvent.click(within(workspaceTabs).getByRole("tab", { name: "Calendar" }));
+    expect(within(workspaceTabs).getByRole("tab", { name: "Calendar" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+
+    // 3. Open Niex AI and run error simulation preset + Retry Tool + Confirmation-gated task tool
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Navigate to Niex AI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test Tool Error State" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Retry tool execution" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry tool execution" }));
+    await waitFor(() => {
+      expect(screen.getByText("Workspace Overview")).toBeInTheDocument();
+    });
+
+    // 4. Confirmation-gated createWorkspaceTaskTool adds task to Workspace only after clicking Confirm
+    fireEvent.click(screen.getByRole("button", { name: "Add Workspace Task" }));
+    await waitFor(() => {
+      expect(screen.getByText("Confirm New Workspace Task")).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Confirm and add task/i })
+    );
+    expect(screen.getByText("Workspace Task Added")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Workspace" }));
+    expect(
+      screen.getByText("Finalize December 2026 release checklist")
+    ).toBeInTheDocument();
+  });
 });
+
 

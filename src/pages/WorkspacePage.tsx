@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  Calendar,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -28,6 +29,8 @@ interface WorkspacePageProps {
   onOpenRadio: () => void;
 }
 
+type WorkspaceSubView = "Today" | "Calendar" | "Notes";
+
 export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   tasks,
   notes,
@@ -41,7 +44,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   onOpenRadio,
 }) => {
   const [workspaceScope, setWorkspaceScope] = useState<"Personal" | "Team">("Personal");
-  const [subNav, setSubNav] = useState<"Today" | "Notes">("Today");
+  const [subNav, setSubNav] = useState<WorkspaceSubView>("Today");
   const [taskInput, setTaskInput] = useState("");
   const [calendarView, setCalendarView] = useState<"Agenda" | "Week" | "Month">("Agenda");
   const [selectedDay, setSelectedDay] = useState(14);
@@ -57,6 +60,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   const selectedDateStr = `2026-12-${String(selectedDay).padStart(2, "0")}`;
   const dayEvents = events.filter((e) => e.date === selectedDateStr);
+  const desktopCanvasView: "Today" | "Notes" = subNav === "Notes" ? "Notes" : "Today";
 
   const weekDays = [
     { label: "S", day: 13 },
@@ -92,10 +96,80 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[210px_1fr_360px]">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-x-hidden lg:grid lg:grid-cols-[210px_1fr_360px]">
+      <div className="shrink-0 border-b border-neutral-200 bg-white px-4 py-3 dark:border-[#262626] dark:bg-black lg:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="font-display text-base font-bold text-neutral-950 dark:text-white">
+              Workspace
+            </h1>
+            <select
+              value={workspaceScope}
+              onChange={(e) => setWorkspaceScope(e.target.value as "Personal" | "Team")}
+              aria-label="Switch workspace scope"
+              className="rounded-lg border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs font-medium text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-white"
+            >
+              <option value="Personal">Personal</option>
+              <option value="Team">Team</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenNiexAI}
+              aria-label="Open Niex AI from workspace"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 hover:bg-neutral-100 dark:border-[#262626] dark:hover:bg-[#121212]"
+            >
+              <NiexAIEmblem size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenRadio}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#121212]"
+            >
+              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Radio</span>
+            </button>
+          </div>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Workspace sections"
+          className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-neutral-200 bg-neutral-100 p-1 dark:border-[#262626] dark:bg-[#121212]"
+        >
+          {(
+            [
+              { id: "Today", icon: <Sun className="h-3.5 w-3.5" aria-hidden="true" /> },
+              { id: "Calendar", icon: <Calendar className="h-3.5 w-3.5" aria-hidden="true" /> },
+              { id: "Notes", icon: <FileText className="h-3.5 w-3.5" aria-hidden="true" /> },
+            ] as const
+          ).map((tab) => {
+            const active = subNav === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSubNav(tab.id)}
+                className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? "bg-white text-neutral-950 shadow-xs dark:bg-[#262626] dark:text-white"
+                    : "text-neutral-600 hover:text-neutral-950 dark:text-neutral-400 dark:hover:text-white"
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.id}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <section
         aria-label="Workspace sub-navigation"
-        className="border-b border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black lg:border-r lg:border-b-0"
+        className="hidden border-r border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black lg:block"
       >
         <h1 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
           Workspace
@@ -131,9 +205,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           <button
             type="button"
             onClick={() => setSubNav("Today")}
-            aria-current={subNav === "Today" ? "page" : undefined}
+            aria-current={desktopCanvasView === "Today" ? "page" : undefined}
             className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${
-              subNav === "Today"
+              desktopCanvasView === "Today"
                 ? "bg-neutral-100 text-neutral-950 dark:bg-[#171717] dark:text-white"
                 : "text-neutral-600 hover:bg-neutral-100/60 dark:text-neutral-400 dark:hover:bg-[#121212]"
             }`}
@@ -144,9 +218,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           <button
             type="button"
             onClick={() => setSubNav("Notes")}
-            aria-current={subNav === "Notes" ? "page" : undefined}
+            aria-current={desktopCanvasView === "Notes" ? "page" : undefined}
             className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${
-              subNav === "Notes"
+              desktopCanvasView === "Notes"
                 ? "bg-neutral-100 text-neutral-950 dark:bg-[#171717] dark:text-white"
                 : "text-neutral-600 hover:bg-neutral-100/60 dark:text-neutral-400 dark:hover:bg-[#121212]"
             }`}
@@ -159,26 +233,28 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
       <section
         aria-label="Tasks and notes canvas"
-        className="min-h-0 overflow-y-auto border-b border-neutral-200 bg-white p-5 dark:border-[#262626] dark:bg-black lg:border-r lg:border-b-0"
+        className={`${
+          subNav === "Calendar" ? "hidden lg:block" : "block flex-1"
+        } min-h-0 min-w-0 overflow-x-hidden overflow-y-auto border-b border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black sm:p-5 lg:border-r lg:border-b-0`}
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-xl font-bold text-neutral-950 dark:text-white">
-              {subNav}
+              {desktopCanvasView}
             </h2>
             <p className="text-xs text-neutral-500">Monday, December 14</p>
           </div>
           <button
             type="button"
             onClick={onOpenRadio}
-            className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#121212]"
+            className="hidden items-center gap-1.5 rounded-full border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#121212] lg:inline-flex"
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Radio</span>
           </button>
         </div>
 
-        {subNav === "Today" ? (
+        {desktopCanvasView === "Today" ? (
           <>
             <form onSubmit={handleTaskSubmit} className="mb-5">
               <input
@@ -187,7 +263,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                 onChange={(event) => setTaskInput(event.target.value)}
                 placeholder='Write anything... e.g. "Dentist fri 2pm", "Pay rent"'
                 aria-label="Quick add task"
-                className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-950 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white dark:focus:border-white"
+                className="w-full min-w-0 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-950 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white dark:focus:border-white"
               />
             </form>
 
@@ -200,7 +276,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                 {scopedTasks.map((task) => (
                   <li
                     key={task.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 dark:border-[#262626] dark:bg-[#121212]"
+                    className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 dark:border-[#262626] dark:bg-[#121212]"
                   >
                     <button
                       type="button"
@@ -213,7 +289,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       ) : (
                         <Square className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden="true" />
                       )}
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p
                           className={`truncate text-sm ${
                             task.completed
@@ -230,7 +306,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                       type="button"
                       onClick={() => onDeleteTask(task.id)}
                       aria-label={`Delete task ${task.title}`}
-                      className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-950 dark:hover:bg-neutral-800 dark:hover:text-white"
+                      className="shrink-0 rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-950 dark:hover:bg-neutral-800 dark:hover:text-white"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -277,11 +353,13 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   key={note.id}
                   className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]"
                 >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-neutral-950 dark:text-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="truncate text-sm font-semibold text-neutral-950 dark:text-white">
                       {note.title}
                     </h3>
-                    <span className="text-[11px] text-neutral-500">{note.updatedAt}</span>
+                    <span className="shrink-0 font-mono-tabular text-[11px] text-neutral-500">
+                      {note.updatedAt}
+                    </span>
                   </div>
                   <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
                     {note.body}
@@ -295,7 +373,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
       <section
         aria-label="December 2026 Calendar"
-        className="min-h-0 overflow-y-auto bg-white p-5 dark:bg-black"
+        className={`${
+          subNav === "Calendar" ? "block flex-1" : "hidden lg:block"
+        } min-h-0 min-w-0 overflow-x-hidden overflow-y-auto bg-white p-4 dark:bg-black sm:p-5`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -324,7 +404,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           <button
             type="button"
             onClick={() => setSelectedDay(14)}
-            className="rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-950 dark:border-[#262626] dark:text-white"
+            className="whitespace-nowrap rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-950 dark:border-[#262626] dark:text-white"
           >
             Today
           </button>
@@ -341,7 +421,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                 key={mode}
                 type="button"
                 onClick={() => setCalendarView(mode)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+                className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium ${
                   calendarView === mode
                     ? "bg-white text-neutral-950 dark:bg-[#262626] dark:text-white"
                     : "text-neutral-500"
@@ -352,11 +432,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={onOpenNiexAI}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#121212]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#121212]"
             >
               <NiexAIEmblem size={14} />
               <span>Plan with Niex AI</span>
@@ -364,7 +444,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             <button
               type="button"
               onClick={() => setEventModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg bg-neutral-950 px-2.5 py-1 text-xs font-semibold text-white dark:bg-white dark:text-black"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-neutral-950 px-2.5 py-1 text-xs font-semibold text-white dark:bg-white dark:text-black"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>New event</span>

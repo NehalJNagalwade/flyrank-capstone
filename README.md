@@ -124,3 +124,78 @@ curl -fsS http://localhost:3000/api/health
    - Clear `GEMINI_API_KEY` to instantly revert `/api/niex-ai` to deterministic offline demo mode without code changes.
    - Clear `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` to revert authentication to local session mode.
    - Rotate `SESSION_SECRET` and `ADMIN_PASSCODE` to invalidate all active server tokens immediately.
+
+---
+
+## AI Tool Contracts (FE-07)
+
+All Niex AI generative UI tools are defined with strict `zod` validation in `src/tools/niexTools.ts`, streamed as `data: {"toolPart": ...}` events from `POST /api/niex-ai` (`api/niex-ai.ts` & `server.ts`), and rendered through the 4-state lifecycle component `src/components/ToolCallCard.tsx` (`input-streaming` -> `input-available` -> `output-available` | `output-error`).
+
+### 1. `queryWorkspaceOverviewTool`
+Queries due tasks, completed tasks, upcoming December 2026 calendar events, and active Dock activity.
+
+- **Zod Input Schema (`queryWorkspaceOverviewInputSchema`)**:
+```ts
+z.object({
+  scope: z.enum(["today", "tasks", "calendar", "all"]),
+  simulateError: z.boolean().optional(),
+})
+```
+- **Return Shape (`WorkspaceOverviewOutput`)**:
+```ts
+{
+  scope: "today" | "tasks" | "calendar" | "all";
+  generatedAt: string;
+  metrics: {
+    dueTasksCount: number;
+    completedTasksCount: number;
+    upcomingEventsCount: number;
+    activeDocksCount: number;
+  };
+  tasks: Array<{
+    id: string;
+    title: string;
+    dueLabel: string;
+    status: "Due" | "Completed";
+    workspace: "Personal" | "Team";
+  }>;
+  events: Array<{
+    id: string;
+    title: string;
+    date: string;
+    time: string;
+    category: "Focus" | "Meeting" | "Personal";
+  }>;
+  dockActivity: Array<{
+    dockId: string;
+    dockName: string;
+    unreadLabel: string;
+    lastActivity: string;
+  }>;
+}
+```
+- **Error & Retry**: Passing `simulateError: true` (or clicking `"Test Tool Error State"`) transitions the tool card to `output-error` with an actionable `"Retry Tool"` button that re-executes the validated tool cleanly with `simulateError: false`.
+
+### 2. `createWorkspaceTaskTool`
+Confirmation-gated action tool that stages a new Workspace task before mutating client state.
+
+- **Zod Input Schema (`createWorkspaceTaskInputSchema`)**:
+```ts
+z.object({
+  title: z.string().trim().min(2).max(120),
+  priority: z.enum(["high", "medium", "low"]),
+  dueDate: z.string().trim().min(1).max(40),
+})
+```
+- **Return Shape (`CreateTaskToolOutput`)**:
+```ts
+{
+  taskId: string;
+  title: string;
+  priority: "high" | "medium" | "low";
+  dueDate: string;
+  confirmationState: "awaiting" | "confirmed" | "cancelled";
+}
+```
+- **Confirmation Gate**: Renders inline `"Confirm & Add Task"` and `"Cancel"` buttons inside `ToolCallCard.tsx` before calling `onAddTask` on `Workspace` state.
+

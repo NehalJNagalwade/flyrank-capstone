@@ -227,12 +227,95 @@ export interface MeetingItem {
   status: "upcoming" | "live";
 }
 
+export type ToolPartState =
+  | "input-streaming"
+  | "input-available"
+  | "output-available"
+  | "output-error";
+
+export interface WorkspaceOverviewToolInput {
+  scope: "today" | "tasks" | "calendar" | "all";
+  simulateError?: boolean;
+}
+
+export interface CreateWorkspaceTaskInput {
+  title: string;
+  priority: "high" | "medium" | "low";
+  dueDate: string;
+}
+
+export interface WorkspaceOverviewTaskSummary {
+  id: string;
+  title: string;
+  dueLabel: string;
+  status: "Due" | "Completed";
+  workspace: "Personal" | "Team";
+}
+
+export interface WorkspaceOverviewEventSummary {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  category: "Focus" | "Meeting" | "Personal";
+}
+
+export interface WorkspaceOverviewDockActivity {
+  dockId: string;
+  dockName: string;
+  unreadLabel: string;
+  lastActivity: string;
+}
+
+export interface WorkspaceOverviewOutput {
+  scope: "today" | "tasks" | "calendar" | "all";
+  generatedAt: string;
+  metrics: {
+    dueTasksCount: number;
+    completedTasksCount: number;
+    upcomingEventsCount: number;
+    activeDocksCount: number;
+  };
+  tasks: WorkspaceOverviewTaskSummary[];
+  events: WorkspaceOverviewEventSummary[];
+  dockActivity: WorkspaceOverviewDockActivity[];
+}
+
+export interface CreateTaskToolOutput {
+  taskId: string;
+  title: string;
+  priority: "high" | "medium" | "low";
+  dueDate: string;
+  confirmationState: "awaiting" | "confirmed" | "cancelled";
+}
+
+export type NiexToolPart =
+  | {
+      toolCallId: string;
+      toolName: "queryWorkspaceOverviewTool";
+      state: ToolPartState;
+      partialInputText?: string;
+      input?: WorkspaceOverviewToolInput;
+      output?: WorkspaceOverviewOutput;
+      errorText?: string;
+    }
+  | {
+      toolCallId: string;
+      toolName: "createWorkspaceTaskTool";
+      state: ToolPartState;
+      partialInputText?: string;
+      input?: CreateWorkspaceTaskInput;
+      output?: CreateTaskToolOutput;
+      errorText?: string;
+    };
+
 export interface NiexAIMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   timestamp: string;
   model?: string;
+  toolParts?: NiexToolPart[];
 }
 
 export interface NiexAIChatSession {

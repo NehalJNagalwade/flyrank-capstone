@@ -41,22 +41,28 @@ export const NIEX_AI_MODEL_CONFIG: NiexAIModelConfig = {
  */
 export const NIEX_AI_PROMPT_PRESETS: NiexAIPromptPreset[] = [
   {
+    id: "preset-workspace-tool",
+    label: "Run Workspace Tool",
+    prompt: "Run Workspace Tool",
+    category: "workspace",
+  },
+  {
+    id: "preset-tool-error",
+    label: "Test Tool Error State",
+    prompt: "Test Tool Error State",
+    category: "workspace",
+  },
+  {
+    id: "preset-create-task",
+    label: "Add Workspace Task",
+    prompt: "Add Workspace Task: Finalize December 2026 release checklist",
+    category: "workspace",
+  },
+  {
     id: "preset-sprint",
     label: "Plan my December sprint",
     prompt: "Plan my December sprint",
     category: "workspace",
-  },
-  {
-    id: "preset-proxy",
-    label: "Summarize Proxy Channel etiquette",
-    prompt: "Summarize Proxy Channel etiquette",
-    category: "community",
-  },
-  {
-    id: "preset-launch",
-    label: "Draft a launch note for Niexcord 1.5",
-    prompt: "Draft a launch note for Niexcord 1.5",
-    category: "writing",
   },
 ];
 
