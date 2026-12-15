@@ -4,6 +4,11 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
+import {
+  NIEX_AI_MODEL_CONFIG,
+  NIEX_AI_SYSTEM_PROMPT,
+  buildNiexFallbackMarkdown,
+} from "./src/config/niexAiConfig";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -226,16 +231,41 @@ app.post("/api/niex-ai", async (req, res) => {
                 (item as ChatTurnInput).role === "assistant") &&
               typeof (item as ChatTurnInput).content === "string"
           )
-          .slice(-10)
+          .slice(-NIEX_AI_MODEL_CONFIG.maxHistoryTurns)
       : [];
+
+    let clientClosed = false;
+    req.on("close", () => {
+      clientClosed = true;
+    });
+
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    const writeToken = (token: string) => {
+      res.write(`data: ${JSON.stringify({ token })}\n\n`);
+    };
+
+    const streamFallback = async () => {
+      const text = buildNiexFallbackMarkdown(rawMessage, userHandle);
+      const tokens = text.match(/\S+\s*|\n+/g) ?? [text];
+      for (const token of tokens) {
+        if (clientClosed) return;
+        writeToken(token);
+        await new Promise<void>((resolve) => setTimeout(resolve, 14));
+      }
+    };
 
     const ai = getGeminiClient();
     if (!ai) {
-      res.json({
-        reply: buildOfflineDemoReply(rawMessage, userHandle),
-        model: "niex-offline-demo",
-        demoMode: true,
-      });
+      await streamFallback();
+      if (!clientClosed) {
+        res.write("data: [DONE]\n\n");
+        res.end();
+      }
       return;
     }
 
@@ -247,43 +277,47 @@ app.post("/api/niex-ai", async (req, res) => {
       ? `${conversationContext}\n@${userHandle}: ${rawMessage}`
       : rawMessage;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-      config: {
-        systemInstruction:
-          "You are Niex AI, the concise, thoughtful assistant inside Niexcord. Keep answers crisp, structured, practical, and directly helpful. Never invent private user chat messages or dock messages—respect privacy boundaries.",
-      },
-    });
+    try {
+      const stream = await ai.models.generateContentStream({
+        model: NIEX_AI_MODEL_CONFIG.model,
+        contents: prompt,
+        config: {
+          systemInstruction: NIEX_AI_SYSTEM_PROMPT,
+          temperature: NIEX_AI_MODEL_CONFIG.temperature,
+          maxOutputTokens: NIEX_AI_MODEL_CONFIG.maxOutputTokens,
+        },
+      });
 
-    const text = response.text?.trim();
-    if (!text) {
-      res.status(502).json({ error: "Niex AI returned an empty response." });
-      return;
+      let emitted = false;
+      for await (const chunk of stream) {
+        if (clientClosed) break;
+        if (chunk.text) {
+          emitted = true;
+          writeToken(chunk.text);
+        }
+      }
+
+      if (!emitted && !clientClosed) {
+        await streamFallback();
+      }
+    } catch {
+      if (!clientClosed) {
+        await streamFallback();
+      }
     }
 
-    res.json({
-      reply: text,
-      model: "gemini-4-hydrogen",
-      demoMode: false,
-    });
-  } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : "Failed to generate response from Niex AI.";
-    res.status(502).json({ error: message });
+    if (!clientClosed) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+  } catch {
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Failed to stream Niex AI response." });
+    } else {
+      res.end();
+    }
   }
 });
-
-function buildOfflineDemoReply(message: string, userHandle: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes("plan") || lower.includes("schedule") || lower.includes("task")) {
-    return `Here is a focused plan for @${userHandle} (offline demo mode):\n1. Block 90 minutes for deep technical work with Deep Work Radio active.\n2. Review open Proxy Channel threads in The Ace Base and AI Adda.\n3. Wrap up pending December Workspace tasks before 5:00 PM.`;
-  }
-  if (lower.includes("remind") || lower.includes("meeting")) {
-    return `Got it, @${userHandle}. In offline demo mode, I noted "${message}". You can also add this directly to your Workspace Today checklist or December 2026 calendar.`;
-  }
-  return `Niex AI (offline demo mode): I received "${message}". Connect a Gemini API key in environment secrets to stream live Gemini responses while keeping your Chats and Docks private.`;
-}
 
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {

@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowUp,
   Calendar,
   ChevronLeft,
@@ -11,10 +12,15 @@ import {
   Plus,
   Search,
   Shield,
+  Square,
   SquarePen,
   X,
 } from "lucide-react";
-import { sendNiexAIPrompt } from "../services/niexAiService";
+import {
+  NIEX_AI_MODEL_CONFIG,
+  NIEX_AI_PROMPT_PRESETS,
+} from "../config/niexAiConfig";
+import { streamNiexAIPrompt } from "../services/niexAiService";
 import type {
   NiexAIChatSession,
   NiexAIMessage,
@@ -23,6 +29,7 @@ import type {
   UserProfile,
 } from "../types/niexcord";
 import { NiexAIEmblem } from "../components/NiexLogo";
+import { StreamingMarkdown } from "../components/StreamingMarkdown";
 
 interface NiexAIPageProps {
   user: UserProfile;
@@ -55,9 +62,16 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   const [memoryBannerVisible, setMemoryBannerVisible] = useState(true);
   const [contextTab, setContextTab] = useState<ContextPanelTab>("reminders");
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
-  const [isGenerating, setIsGenerating] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [reminderInput, setReminderInput] = useState("");
+  const [isPinnedToBottom, setIsPinnedToBottom] = useState(true);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sessionsRef = useRef<NiexAIChatSession[]>(sessions);
+  sessionsRef.current = sessions;
 
   const activeSession =
     sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
@@ -66,28 +80,82 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     s.title.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  useEffect(() => {
+    if (!isPinnedToBottom) return;
+    const container = scrollContainerRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [activeSession?.messages, isPinnedToBottom]);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsPinnedToBottom(distanceFromBottom < 64);
+  };
+
+  const handleJumpToLatest = () => {
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+    setIsPinnedToBottom(true);
+  };
+
   const handleNewChat = () => {
+    if (isStreaming) {
+      abortControllerRef.current?.abort();
+    }
     const newSess: NiexAIChatSession = {
       id: `ai-sess-${Date.now()}`,
       title: "New conversation",
       updatedAt: "Just now",
       messages: [],
     };
-    onUpdateSessions([newSess, ...sessions]);
+    const next = [newSess, ...sessionsRef.current];
+    sessionsRef.current = next;
+    onUpdateSessions(next);
     setActiveSessionId(newSess.id);
     setErrorMsg(null);
+    setIsStreaming(false);
+    setStreamingMessageId(null);
+  };
+
+  const handleStopStreaming = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    setIsStreaming(false);
+    setStreamingMessageId(null);
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = promptInput.trim();
-    if (!trimmed || isGenerating || !activeSession) return;
+    if (!trimmed || isStreaming || !activeSession) return;
 
+    const targetSessionId = activeSession.id;
+    const now = Date.now();
     const userMsg: NiexAIMessage = {
-      id: `msg-u-${Date.now()}`,
+      id: `msg-u-${now}`,
       role: "user",
       content: trimmed,
       timestamp: "Just now",
+    };
+
+    const assistantMsgId = `msg-a-${now + 1}`;
+    const assistantPlaceholder: NiexAIMessage = {
+      id: assistantMsgId,
+      role: "assistant",
+      content: "",
+      timestamp: "Just now",
+      model: NIEX_AI_MODEL_CONFIG.model,
     };
 
     const nextTitle =
@@ -95,48 +163,87 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
         ? trimmed.slice(0, 36) + (trimmed.length > 36 ? "..." : "")
         : activeSession.title;
 
-    const updatedWithUser = sessions.map((s) =>
-      s.id === activeSession.id
-        ? { ...s, title: nextTitle, updatedAt: "Just now", messages: [...s.messages, userMsg] }
+    const historyForRequest = activeSession.messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
+    const initialUpdated = sessionsRef.current.map((s) =>
+      s.id === targetSessionId
+        ? {
+            ...s,
+            title: nextTitle,
+            updatedAt: "Just now",
+            messages: [...s.messages, userMsg, assistantPlaceholder],
+          }
         : s
     );
-    onUpdateSessions(updatedWithUser);
+    sessionsRef.current = initialUpdated;
+    onUpdateSessions(initialUpdated);
+
     setPromptInput("");
     setErrorMsg(null);
-    setIsGenerating(true);
+    setIsPinnedToBottom(true);
+    setIsStreaming(true);
+    setStreamingMessageId(assistantMsgId);
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let accumulated = "";
     try {
-      const data = await sendNiexAIPrompt({
+      const result = await streamNiexAIPrompt({
         message: trimmed,
         userHandle: user.handle,
         authToken,
-        history: activeSession.messages.map((m) => ({
-          role: m.role,
-          content: m.content,
-        })),
+        history: historyForRequest,
+        signal: controller.signal,
+        onToken: (token) => {
+          accumulated += token;
+          const nextSessions = sessionsRef.current.map((s) =>
+            s.id === targetSessionId
+              ? {
+                  ...s,
+                  messages: s.messages.map((m) =>
+                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
+                  ),
+                }
+              : s
+          );
+          sessionsRef.current = nextSessions;
+          onUpdateSessions(nextSessions);
+        },
       });
 
-      const aiMsg: NiexAIMessage = {
-        id: `msg-a-${Date.now()}`,
-        role: "assistant",
-        content: data.reply,
-        timestamp: "Just now",
-        model: data.model,
-      };
-
-      onUpdateSessions(
-        updatedWithUser.map((s) =>
-          s.id === activeSession.id
-            ? { ...s, messages: [...s.messages, aiMsg] }
-            : s
-        )
+      const finalContent = accumulated || result.reply;
+      const finalizedSessions = sessionsRef.current.map((s) =>
+        s.id === targetSessionId
+          ? {
+              ...s,
+              messages: s.messages.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      content: finalContent || "(Stopped)",
+                      model: result.model,
+                    }
+                  : m
+              ),
+            }
+          : s
       );
+      sessionsRef.current = finalizedSessions;
+      onUpdateSessions(finalizedSessions);
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof Error ? err.message : "Unable to reach Niex AI service."
       );
     } finally {
-      setIsGenerating(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setIsStreaming(false);
+      setStreamingMessageId(null);
     }
   };
 
@@ -272,26 +379,43 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
 
       <section
         aria-label="Niex AI chat canvas"
-        className="flex min-h-0 flex-col bg-white dark:bg-black"
+        className="relative flex min-h-0 min-w-0 flex-col bg-white dark:bg-black"
       >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-3 dark:border-[#262626]">
-          <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-white">
-            Niex AI 1.5
-          </span>
-          {!rightPanelOpen && (
+        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-3 dark:border-[#262626] sm:px-5">
+          <div className="flex items-center gap-2">
+            <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-white">
+              Niex AI 1.5
+            </span>
+            <span className="hidden font-mono-tabular text-[11px] text-neutral-500 sm:inline">
+              {NIEX_AI_MODEL_CONFIG.model}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setRightPanelOpen(true)}
-              className="text-xs font-medium text-neutral-500 hover:text-neutral-950 dark:hover:text-white"
+              onClick={handleNewChat}
+              aria-label="New chat thread"
+              className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] lg:hidden"
             >
-              Show context
+              <SquarePen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New</span>
             </button>
-          )}
+            {!rightPanelOpen && (
+              <button
+                type="button"
+                onClick={() => setRightPanelOpen(true)}
+                className="text-xs font-medium text-neutral-500 hover:text-neutral-950 dark:hover:text-white"
+              >
+                Show context
+              </button>
+            )}
+          </div>
         </div>
 
         {memoryBannerVisible && (
-          <div className="mx-5 mt-3 flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-xs dark:border-[#262626] dark:bg-[#121212]">
-            <p className="text-neutral-600 dark:text-neutral-300">
+          <div className="mx-3 mt-3 flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs dark:border-[#262626] dark:bg-[#121212] sm:mx-5 sm:px-4">
+            <p className="min-w-0 text-neutral-600 dark:text-neutral-300">
               Niex AI now remembers useful things across chats.{" "}
               <button
                 type="button"
@@ -308,14 +432,19 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               type="button"
               onClick={() => setMemoryBannerVisible(false)}
               aria-label="Dismiss memory banner"
-              className="rounded p-1 text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+              className="shrink-0 rounded p-1 text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-5 py-6">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          aria-label="Niex AI message history"
+          className="relative min-h-0 flex-1 overflow-y-auto px-3 py-5 sm:px-5"
+        >
           {!activeSession || activeSession.messages.length === 0 ? (
             <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
               <h1 className="font-display text-lg font-semibold text-neutral-950 dark:text-white">
@@ -323,51 +452,68 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                 Niex AI help with?
               </h1>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                {[
-                  "Plan my December sprint",
-                  "Summarize Proxy Channel etiquette",
-                  "Draft a launch note for Niexcord 1.5",
-                ].map((suggestion) => (
+                {NIEX_AI_PROMPT_PRESETS.map((preset) => (
                   <button
-                    key={suggestion}
+                    key={preset.id}
                     type="button"
-                    onClick={() => setPromptInput(suggestion)}
+                    onClick={() => setPromptInput(preset.prompt)}
                     className="rounded-full border border-neutral-200 bg-neutral-50 px-3.5 py-1.5 text-xs text-neutral-700 transition-colors hover:border-neutral-400 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-300 dark:hover:border-neutral-600"
                   >
-                    {suggestion}
+                    {preset.label}
                   </button>
                 ))}
               </div>
             </div>
           ) : (
             <div className="mx-auto max-w-2xl space-y-4">
-              {activeSession.messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${
-                    msg.role === "user" ? "items-end" : "items-start"
-                  }`}
-                >
+              {activeSession.messages.map((msg) => {
+                const isThisBubbleStreaming = msg.id === streamingMessageId;
+                const isThinkingState =
+                  isThisBubbleStreaming && msg.content.length === 0;
+
+                return (
                   <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-                      msg.role === "user"
-                        ? "bg-neutral-950 text-white dark:bg-white dark:text-black"
-                        : "border border-neutral-200 bg-neutral-50 text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-100"
+                    key={msg.id}
+                    className={`flex flex-col ${
+                      msg.role === "user" ? "items-end" : "items-start"
                     }`}
                   >
-                    {msg.content}
+                    <div
+                      className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm sm:max-w-[85%] ${
+                        msg.role === "user"
+                          ? "bg-neutral-950 text-white whitespace-pre-wrap dark:bg-white dark:text-black"
+                          : "border border-neutral-200 bg-neutral-50 text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-100"
+                      }`}
+                    >
+                      {msg.role === "user" ? (
+                        msg.content
+                      ) : isThinkingState ? (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="inline-flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 animate-pulse rounded-full bg-neutral-950 dark:bg-white"
+                          />
+                          <span>Niex AI is thinking...</span>
+                        </div>
+                      ) : (
+                        <StreamingMarkdown
+                          content={msg.content}
+                          isStreaming={isThisBubbleStreaming}
+                        />
+                      )}
+                    </div>
+                    <span className="mt-1 text-[11px] text-neutral-500">
+                      {msg.role === "assistant" && msg.model ? `${msg.model} · ` : ""}
+                      {msg.timestamp}
+                    </span>
                   </div>
-                  <span className="mt-1 text-[11px] text-neutral-500">
-                    {msg.role === "assistant" && msg.model ? `${msg.model} · ` : ""}
-                    {msg.timestamp}
-                  </span>
-                </div>
-              ))}
-              {isGenerating && (
-                <div className="inline-flex items-center gap-2 rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-2.5 text-xs text-neutral-500 dark:border-[#262626] dark:bg-[#121212]">
-                  <span>Niex AI is thinking...</span>
-                </div>
-              )}
+                );
+              })}
+
               {errorMsg && (
                 <p role="alert" className="text-xs text-red-500">
                   {errorMsg}
@@ -377,16 +523,30 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
           )}
         </div>
 
-        <div className="px-5 pt-2 pb-4">
+        {!isPinnedToBottom && (
+          <div className="pointer-events-none absolute right-0 bottom-20 left-0 flex justify-center">
+            <button
+              type="button"
+              onClick={handleJumpToLatest}
+              aria-label="Jump to latest"
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-neutral-950 shadow-sm hover:bg-neutral-100 dark:border-[#262626] dark:bg-[#121212] dark:text-white dark:hover:bg-[#191919]"
+            >
+              <span>Jump to latest</span>
+              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        <div className="px-3 pt-2 pb-4 sm:px-5">
           <form
             onSubmit={handleSubmit}
-            className="mx-auto flex max-w-2xl items-center gap-2 rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1.5 dark:border-[#262626] dark:bg-[#121212]"
+            className="mx-auto flex max-w-2xl items-center gap-2 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 dark:border-[#262626] dark:bg-[#121212] sm:px-3"
           >
             <button
               type="button"
               onClick={handleNewChat}
               aria-label="New Niex AI prompt"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -396,16 +556,27 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               onChange={(event) => setPromptInput(event.target.value)}
               placeholder="Message Niex AI..."
               aria-label="Message Niex AI"
-              className="flex-1 bg-transparent text-sm text-neutral-950 placeholder:text-neutral-500 focus:outline-none dark:text-white"
+              className="min-w-0 flex-1 bg-transparent text-sm text-neutral-950 placeholder:text-neutral-500 focus:outline-none dark:text-white"
             />
-            <button
-              type="submit"
-              disabled={isGenerating}
-              aria-label="Send message to Niex AI"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-neutral-950 text-white transition-colors hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
-            >
-              <ArrowUp className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {isStreaming ? (
+              <button
+                type="button"
+                onClick={handleStopStreaming}
+                aria-label="Stop generating response"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-neutral-950 px-3 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+              >
+                <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                <span>Stop</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                aria-label="Send message to Niex AI"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-950 text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+              >
+                <ArrowUp className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </form>
           <p className="mt-2 text-center text-[11px] text-neutral-500">
             Niex AI can make mistakes. Niex AI cannot read your chat and dock messages.

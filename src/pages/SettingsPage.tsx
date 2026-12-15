@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Aperture,
+  ArrowLeft,
   BadgeCheck,
   Bell,
   ChevronRight,
@@ -48,6 +49,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onLogout,
 }) => {
   const [activeCat, setActiveCat] = useState<SettingsCategory>("Your account");
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [proxyEmailEnabled, setProxyEmailEnabled] = useState(false);
@@ -72,10 +74,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   );
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[300px_1fr]">
+    <div className="grid h-full min-h-0 grid-cols-1 md:grid-cols-[280px_1fr] lg:grid-cols-[300px_1fr]">
       <section
         aria-label="Settings categories"
-        className="flex min-h-0 flex-col justify-between border-b border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black lg:border-r lg:border-b-0"
+        className={`${
+          mobileDetailOpen ? "hidden md:flex" : "flex"
+        } min-h-0 flex-col justify-between border-b border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black md:border-r md:border-b-0`}
       >
         <div>
           <h1 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
@@ -104,7 +108,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <button
                   key={item.label}
                   type="button"
-                  onClick={() => setActiveCat(item.label)}
+                  onClick={() => {
+                    setActiveCat(item.label);
+                    setMobileDetailOpen(true);
+                  }}
                   aria-current={active ? "page" : undefined}
                   className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors ${
                     active
@@ -138,12 +145,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
       <section
         aria-label={`${activeCat} settings detail`}
-        className="min-h-0 overflow-y-auto bg-white p-6 dark:bg-black lg:p-8"
+        className={`${
+          mobileDetailOpen ? "block" : "hidden md:block"
+        } min-h-0 overflow-y-auto bg-white p-5 dark:bg-black md:p-6 lg:p-8`}
       >
         <div className="max-w-2xl">
-          <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
-            {activeCat}
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileDetailOpen(false)}
+              aria-label="Back to settings menu"
+              className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-200 dark:hover:bg-[#121212] md:hidden"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back</span>
+            </button>
+            <h2 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
+              {activeCat}
+            </h2>
+          </div>
 
           {activeCat === "Your account" && (
             <>

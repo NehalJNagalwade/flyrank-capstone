@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PlaygroundDemo } from "../../playground/PlaygroundDemo";
+import { StreamingMarkdown } from "../components/StreamingMarkdown";
 import App from "../App";
 
 function createJsonResponse(payload: unknown, ok = true, status = 200): Response {
@@ -346,7 +347,7 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Here is a focused schedule for @neix:/i)
+        screen.getByText(/Focused Sprint Plan for @neix/i)
       ).toBeInTheDocument();
     });
 
@@ -432,4 +433,166 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(openModalBtn);
   });
+
+  it("streams SSE tokens in Niex AI with thinking handoff, Stop cancellation preserving partial tokens, Jump to latest, and mobile Settings Back button", async () => {
+    const encoder = new TextEncoder();
+    let releaseFirstChunk!: () => void;
+    let releaseSecondChunk!: () => void;
+    const firstChunkGate = new Promise<void>((resolve) => {
+      releaseFirstChunk = resolve;
+    });
+    const secondChunkGate = new Promise<void>((resolve) => {
+      releaseSecondChunk = resolve;
+    });
+    let aiCallCount = 0;
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/auth/login")) {
+        return createJsonResponse({
+          user: {
+            id: "user-neix",
+            handle: "neix",
+            displayName: "Nehal Nagalwade",
+            email: "neix@niexcord.app",
+            role: "user",
+          },
+          token: "mock-token",
+          provider: "local",
+        });
+      }
+
+      if (url.includes("/api/niex-ai")) {
+        aiCallCount += 1;
+        if (aiCallCount === 1) {
+          let readStep = 0;
+          const mockReader = {
+            read: jest.fn(async (): Promise<{ done: boolean; value?: Uint8Array }> => {
+              if (readStep === 0) {
+                readStep += 1;
+                await firstChunkGate;
+                return {
+                  done: false,
+                  value: encoder.encode('data: {"token":"Streaming **partial"}\n\n'),
+                };
+              }
+              if (readStep === 1) {
+                readStep += 1;
+                await secondChunkGate;
+                if (init?.signal?.aborted) {
+                  return { done: true };
+                }
+                return {
+                  done: false,
+                  value: encoder.encode('data: {"token":" response**"}\n\ndata: [DONE]\n\n'),
+                };
+              }
+              return { done: true };
+            }),
+            cancel: jest.fn(async () => undefined),
+          };
+          return {
+            ok: true,
+            status: 200,
+            body: {
+              getReader: () => mockReader,
+            },
+          } as unknown as Response;
+        }
+
+        return createJsonResponse({
+          reply: "Follow-up **complete** right away.",
+          model: "gemini-2.5-flash",
+          demoMode: false,
+        });
+      }
+
+      return createJsonResponse({}, false, 404);
+    }) as jest.Mock;
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Navigate to Niex AI" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Niex AI" }));
+    const composer = screen.getByLabelText("Message Niex AI");
+    fireEvent.change(composer, { target: { value: "Stream sprint checklist" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message to Niex AI" }));
+
+    // 1. Thinking indicator & Stop button immediately visible before first token arrives
+    expect(screen.getByText("Niex AI is thinking...")).toBeInTheDocument();
+    const stopBtn = screen.getByRole("button", { name: "Stop generating response" });
+    expect(stopBtn).toBeInTheDocument();
+
+    // 2. Emit first SSE chunk with partial bold delimiter and verify handoff
+    releaseFirstChunk();
+    await waitFor(() => {
+      expect(screen.queryByText("Niex AI is thinking...")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/Streaming/)).toBeInTheDocument();
+
+    // 3. Stop mid-stream -> preserves partial tokens and re-enables Send immediately
+    fireEvent.click(stopBtn);
+    releaseSecondChunk();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Send message to Niex AI" })).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Streaming/)).toBeInTheDocument();
+
+    // 4. Send a follow-up prompt immediately
+    fireEvent.change(composer, { target: { value: "Send next item" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message to Niex AI" }));
+    await waitFor(() => {
+      expect(screen.getByText("complete")).toBeInTheDocument();
+    });
+
+    // 5. Smart auto-scroll releases pin and reveals "Jump to latest" when user scrolls up
+    const scrollRegion = screen.getByLabelText("Niex AI message history");
+    Object.defineProperty(scrollRegion, "scrollHeight", { value: 1200, configurable: true });
+    Object.defineProperty(scrollRegion, "clientHeight", { value: 400, configurable: true });
+    Object.defineProperty(scrollRegion, "scrollTop", {
+      value: 100,
+      writable: true,
+      configurable: true,
+    });
+    fireEvent.scroll(scrollRegion);
+
+    const jumpBtn = screen.getByRole("button", { name: "Jump to latest" });
+    expect(jumpBtn).toBeInTheDocument();
+    fireEvent.click(jumpBtn);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+
+    // 6. Mobile Settings master-detail Back button
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const backSettingsBtn = screen.getByRole("button", { name: "Back to settings menu" });
+    expect(backSettingsBtn).toBeInTheDocument();
+    fireEvent.click(backSettingsBtn);
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("renders partial markdown bold and unclosed code fences safely while streaming", () => {
+    const { rerender } = render(
+      <StreamingMarkdown
+        content={"### Sprint Plan\n- Check **incomplete bold\n```ts\nconst ok = true;"}
+        isStreaming={true}
+      />
+    );
+
+    expect(screen.getByText("Sprint Plan")).toBeInTheDocument();
+    expect(screen.getByText("streaming...")).toBeInTheDocument();
+    expect(screen.getByText("const ok = true;")).toBeInTheDocument();
+
+    rerender(
+      <StreamingMarkdown
+        content={"### Sprint Plan\n- Check **complete bold**\n```ts\nconst ok = true;\n```"}
+        isStreaming={false}
+      />
+    );
+    expect(screen.queryByText("streaming...")).not.toBeInTheDocument();
+    expect(screen.getByText("complete bold")).toBeInTheDocument();
+  });
 });
+

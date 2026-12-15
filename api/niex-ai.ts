@@ -1,13 +1,21 @@
 import { GoogleGenAI } from "@google/genai";
+import {
+  NIEX_AI_MODEL_CONFIG,
+  NIEX_AI_SYSTEM_PROMPT,
+  buildNiexFallbackMarkdown,
+} from "../src/config/niexAiConfig";
 
 interface ServerlessRequest {
   method?: string;
   body?: unknown;
+  on?: (event: string, listener: () => void) => void;
 }
 
 interface ServerlessResponse {
   status: (code: number) => ServerlessResponse;
   setHeader: (name: string, value: string) => void;
+  write: (chunk: string) => boolean;
+  end: (chunk?: string) => void;
   json: (payload: unknown) => void;
 }
 
@@ -21,24 +29,29 @@ function hasValidGeminiKey(): boolean {
   return Boolean(key && key !== "MY_GEMINI_API_KEY" && key.length > 10);
 }
 
-function buildContextAwareReply(message: string, userHandle: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes("plan") || lower.includes("schedule") || lower.includes("task")) {
-    return `Here is a focused schedule for @${userHandle}:\n1. Reserve 90 minutes for deep technical execution.\n2. Review open Proxy Channel threads in The Ace Base and AI Adda.\n3. Close out your pending Workspace Today checklist before 5:00 PM.`;
+function writeSseToken(res: ServerlessResponse, token: string): void {
+  res.write(`data: ${JSON.stringify({ token })}\n\n`);
+}
+
+async function streamFallbackTokens(
+  res: ServerlessResponse,
+  fullText: string,
+  isAborted: () => boolean
+): Promise<void> {
+  const tokens = fullText.match(/\S+\s*|\n+/g) ?? [fullText];
+  for (const token of tokens) {
+    if (isAborted()) return;
+    writeSseToken(res, token);
+    await new Promise<void>((resolve) => setTimeout(resolve, 14));
   }
-  if (lower.includes("remind") || lower.includes("meeting")) {
-    return `Noted for @${userHandle}: "${message}". You can also pin this directly inside Workspace -> Today or Meetings.`;
-  }
-  return `Niex AI received "${message}". Configure GEMINI_API_KEY in your Vercel Environment Variables to stream live Gemini responses while keeping Chats and Docks private.`;
 }
 
 export default async function handler(
   req: ServerlessRequest,
   res: ServerlessResponse
 ): Promise<void> {
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-
   if (req.method !== "POST") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.status(405).json({ error: "Method not allowed. Use POST." });
     return;
   }
@@ -48,6 +61,7 @@ export default async function handler(
     try {
       parsedBody = JSON.parse(req.body) as Record<string, unknown>;
     } catch {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.status(400).json({ error: "Invalid JSON request body." });
       return;
     }
@@ -58,6 +72,7 @@ export default async function handler(
   const rawMessage =
     typeof parsedBody.message === "string" ? parsedBody.message.trim() : "";
   if (!rawMessage) {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.status(400).json({ error: "Message is required." });
     return;
   }
@@ -77,15 +92,29 @@ export default async function handler(
               (item as ChatTurnInput).role === "assistant") &&
             typeof (item as ChatTurnInput).content === "string"
         )
-        .slice(-10)
+        .slice(-NIEX_AI_MODEL_CONFIG.maxHistoryTurns)
     : [];
 
+  let clientClosed = false;
+  req.on?.("close", () => {
+    clientClosed = true;
+  });
+
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+
   if (!hasValidGeminiKey()) {
-    res.status(200).json({
-      reply: buildContextAwareReply(rawMessage, userHandle),
-      model: "niex-offline-demo",
-      demoMode: true,
-    });
+    await streamFallbackTokens(
+      res,
+      buildNiexFallbackMarkdown(rawMessage, userHandle),
+      () => clientClosed
+    );
+    if (!clientClosed) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
     return;
   }
 
@@ -110,34 +139,47 @@ export default async function handler(
       ? `${conversationContext}\n@${userHandle}: ${rawMessage}`
       : rawMessage;
 
-    const interaction = await ai.interactions.create({
-      model: "gemini-2.5-flash",
-      input: prompt,
-      system_instruction:
-        "You are Niex AI, the concise, thoughtful assistant inside Niexcord. Keep answers crisp, structured, practical, and directly helpful. Never invent private user chat messages or dock messages.",
-      store: false,
+    const stream = await ai.models.generateContentStream({
+      model: NIEX_AI_MODEL_CONFIG.model,
+      contents: prompt,
+      config: {
+        systemInstruction: NIEX_AI_SYSTEM_PROMPT,
+        temperature: NIEX_AI_MODEL_CONFIG.temperature,
+        maxOutputTokens: NIEX_AI_MODEL_CONFIG.maxOutputTokens,
+      },
     });
 
-    const text = interaction.output_text?.trim();
-    if (!text) {
-      res.status(200).json({
-        reply: buildContextAwareReply(rawMessage, userHandle),
-        model: "niex-offline-demo",
-        demoMode: true,
-      });
-      return;
+    let emittedAny = false;
+    for await (const chunk of stream) {
+      if (clientClosed) break;
+      const text = chunk.text;
+      if (text) {
+        emittedAny = true;
+        writeSseToken(res, text);
+      }
     }
 
-    res.status(200).json({
-      reply: text,
-      model: "gemini-2.5-flash",
-      demoMode: false,
-    });
+    if (!emittedAny && !clientClosed) {
+      await streamFallbackTokens(
+        res,
+        buildNiexFallbackMarkdown(rawMessage, userHandle),
+        () => clientClosed
+      );
+    }
+
+    if (!clientClosed) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
   } catch {
-    res.status(200).json({
-      reply: buildContextAwareReply(rawMessage, userHandle),
-      model: "niex-offline-demo",
-      demoMode: true,
-    });
+    if (!clientClosed) {
+      await streamFallbackTokens(
+        res,
+        buildNiexFallbackMarkdown(rawMessage, userHandle),
+        () => clientClosed
+      );
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
   }
 }
