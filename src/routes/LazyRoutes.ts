@@ -18,3 +18,6 @@ export const PremiumPage = lazy(() =>
 export const SettingsPage = lazy(() =>
   import("../pages/SettingsPage").then((mod) => ({ default: mod.SettingsPage }))
 );
+export const ThreeDLabPage = lazy(() =>
+  import("../pages/ThreeDLabPage").then((mod) => ({ default: mod.ThreeDLabPage }))
+);

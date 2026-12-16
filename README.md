@@ -206,3 +206,14 @@ z.object({
 - **Choreographed Component**: `src/components/StatefulActionButton.tsx` implements 6 interruptible states (`idle`, `hover`, `loading`, `success`, `error`, `disabled`) using CSS grid-stacked layers and compositor-only `transform` and `opacity` properties (`160ms cubic-bezier(0.22, 1, 0.36, 1)` press/hover, `220ms ease-out` label-to-spinner crossfade, `240ms` checkmark/error morph).
 - **Reduced Motion**: Honors `@media (prefers-reduced-motion: reduce)` (`src/index.css`) by removing spatial transforms while preserving instant `90ms` opacity/color feedback.
 - **Interactive Motion Lab (`/motion-lab`)**: Linked subtly in the Niex AI top bar (`src/pages/MotionLabPage.tsx`), providing on-demand triggers for **Trigger Success Flow**, **Trigger Error Flow**, **Toggle Disabled**, and **Simulate Spam-Click**, alongside a timing/easing rationale table.
+
+---
+
+## 3D Experience on the Web (FE-AA2)
+
+- **Scene & Interactions (`src/pages/ThreeDLabPage.tsx`)**: Renders an interactive **"Niexcord Core Artifact"** at `/3d-lab` built with raw `three` (`OrbitControls`, procedural `RoomEnvironment`, 3-point `HemisphereLight` + `DirectionalLight` rig, `CanvasTexture` radial contact shadow, faceted `IcosahedronGeometry` outer shell, inner emissive `OctahedronGeometry` core, twin orbital/gimbal torus rings, satellite nodes, and damped pointer parallax). Full mobile touch drag/pinch-to-zoom is enabled via `touch-none` on the canvas.
+- **Floating Configurator Dock**: Collapsible bottom control panel (`Hide Controls` / `Show Controls`) adjusting **Material Accent Color** (`OLED Violet`, `Cyan`, `Emerald`, `Amber`), **Wireframe** toggle, **Metalness** & **Roughness** sliders, and **Auto-Rotate Speed** + **Pause/Play**.
+- **Accessible Static Fallback**: Automatically switches to a static SVG/CSS Core Artifact preview when `@media (prefers-reduced-motion: reduce)` is enabled or WebGL context creation is unavailable, keeping every configurator control functional and keyboard-accessible.
+- **Zero Impact on Core Routes**: Both `ThreeDLabPage` and `three` (`three-vendor` manual chunk) are isolated via `React.lazy()` + `<Suspense>` on `/3d-lab`, and all geometry/materials are synthesized procedurally (zero `.glb` or HDRI network fetches), so `/chats` loads zero 3D bytes and retains its 97 Lighthouse mobile performance score.
+- **Future Enhancements**: Add an optional client-side GLTF/DRACO drag-and-drop model inspector and custom equirectangular `.hdr` environment map uploader without adding weight to the primary chat bundle.
+

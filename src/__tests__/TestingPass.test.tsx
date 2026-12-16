@@ -623,5 +623,95 @@ describe("FE-09 Role & Label Accessibility Testing Pass", () => {
       await screen.findByRole("heading", { name: "Your account" })
     ).toBeInTheDocument();
   });
+
+  // Area 5: FE-AA2 Lazy /3d-lab route, static fallback, and configurator controls
+  it("lazy-loads /3d-lab from Niex AI, renders accessible static fallback, and updates artifact controls", async () => {
+    window.history.pushState({}, "", "/niex-ai");
+    global.fetch = jest.fn(async () =>
+      createJsonResponse({
+        user: {
+          id: "user-neix",
+          handle: "neix",
+          displayName: "Nehal Nagalwade",
+          email: "neix@niexcord.app",
+          role: "user",
+        },
+        token: "mock-user-token",
+      })
+    ) as jest.Mock;
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Navigate to Niex AI" })
+    );
+
+    const open3DLabButton = await screen.findByRole("button", {
+      name: "Open 3D Lab",
+    });
+    fireEvent.click(open3DLabButton);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Niexcord Core Artifact · 3D Lab",
+      })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", {
+        name: "Static 3D artifact fallback preview",
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Static Preview Mode Active")).toBeInTheDocument();
+
+    const cyanButton = screen.getByRole("button", {
+      name: "Select Cyan accent",
+    });
+    fireEvent.click(cyanButton);
+    expect(cyanButton).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("img", {
+        name: "Static Niexcord Core Artifact preview in Cyan",
+      })
+    ).toBeInTheDocument();
+
+    const wireframeButton = screen.getByRole("button", {
+      name: "Toggle wireframe",
+    });
+    fireEvent.click(wireframeButton);
+    expect(wireframeButton).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.change(screen.getByLabelText("Metalness"), {
+      target: { value: "0.90" },
+    });
+    fireEvent.change(screen.getByLabelText("Roughness"), {
+      target: { value: "0.15" },
+    });
+    fireEvent.change(screen.getByLabelText("Auto-rotate speed"), {
+      target: { value: "2.5" },
+    });
+
+    const pauseButton = screen.getByRole("button", {
+      name: "Pause auto-rotation",
+    });
+    fireEvent.click(pauseButton);
+    expect(
+      screen.getByRole("button", { name: "Play auto-rotation" })
+    ).toHaveAttribute("aria-pressed", "false");
+
+    const hideControlsButton = screen.getByRole("button", {
+      name: "Hide 3D controls",
+    });
+    fireEvent.click(hideControlsButton);
+    expect(
+      screen.queryByRole("region", { name: "3D Artifact Configurator" })
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 3D controls" }));
+    expect(
+      screen.getByRole("region", { name: "3D Artifact Configurator" })
+    ).toBeInTheDocument();
+  });
 });
+
 

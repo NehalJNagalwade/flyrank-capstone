@@ -52,6 +52,7 @@ const VALID_ROUTES: RoutePath[] = [
   "/meetings",
   "/niex-ai",
   "/motion-lab",
+  "/3d-lab",
   "/drive",
   "/premium",
   "/settings",

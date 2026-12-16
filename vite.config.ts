@@ -46,6 +46,9 @@ export default defineConfig(() => {
             if (id.includes('node_modules/zod/')) {
               return 'schema-validation';
             }
+            if (id.includes('node_modules/three/')) {
+              return 'three-vendor';
+            }
             return undefined;
           },
         },

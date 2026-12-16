@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Ban,
+  Box,
   CheckCircle2,
   ChevronLeft,
   MousePointerClick,
@@ -17,6 +18,7 @@ import {
 
 interface MotionLabPageProps {
   onBackToNiexAI: () => void;
+  onOpen3DLab?: () => void;
 }
 
 interface TransitionEventLog {
@@ -58,6 +60,7 @@ const TIMING_RATIONALE = [
 
 export const MotionLabPage: React.FC<MotionLabPageProps> = ({
   onBackToNiexAI,
+  onOpen3DLab,
 }) => {
   const [actionState, setActionState] = useState<ActionButtonState>("idle");
   const [isDisabled, setIsDisabled] = useState(false);
@@ -201,15 +204,28 @@ export const MotionLabPage: React.FC<MotionLabPageProps> = ({
               <code className="font-mono-tabular">prefers-reduced-motion</code> parity.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleReset}
-            aria-label="Reset motion lab"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpen3DLab && (
+              <button
+                type="button"
+                onClick={onOpen3DLab}
+                aria-label="Open 3D Lab"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] dark:focus-visible:outline-white"
+              >
+                <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>3D Lab</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleReset}
+              aria-label="Reset motion lab"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          </div>
         </div>
 
         <section

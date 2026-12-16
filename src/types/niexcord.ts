@@ -7,6 +7,7 @@ export type RoutePath =
   | "/meetings"
   | "/niex-ai"
   | "/motion-lab"
+  | "/3d-lab"
   | "/drive"
   | "/premium"
   | "/settings"

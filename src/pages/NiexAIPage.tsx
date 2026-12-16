@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Box,
   Calendar,
   ChevronLeft,
   Clock,
@@ -66,6 +67,7 @@ interface NiexAIPageProps {
   onOpenWorkspace: () => void;
   onBackToChats: () => void;
   onOpenMotionLab?: () => void;
+  onOpen3DLab?: () => void;
 }
 
 type ContextPanelTab = "tasks" | "privacy" | "reminders" | "memory";
@@ -102,6 +104,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   onOpenWorkspace,
   onBackToChats,
   onOpenMotionLab,
+  onOpen3DLab,
 }) => {
   const [activeSessionId, setActiveSessionId] = useState<string>(sessions[0]?.id ?? "");
   const [promptInput, setPromptInput] = useState("");
@@ -831,10 +834,21 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                 type="button"
                 onClick={onOpenMotionLab}
                 aria-label="Open Motion Lab"
-                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] dark:hover:text-white"
+                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] dark:hover:text-white dark:focus-visible:outline-white"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Motion Lab</span>
+              </button>
+            )}
+            {onOpen3DLab && (
+              <button
+                type="button"
+                onClick={onOpen3DLab}
+                aria-label="Open 3D Lab"
+                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] dark:hover:text-white dark:focus-visible:outline-white"
+              >
+                <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">3D Lab</span>
               </button>
             )}
             <button
