@@ -1,3 +1,6 @@
+jest.mock('three', () => ({}));
+jest.mock('three/addons/controls/OrbitControls.js', () => ({ OrbitControls: class {} }));
+jest.mock('three/addons/environments/RoomEnvironment.js', () => ({ RoomEnvironment: class {} }));
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { ToolCallCard } from "../components/ToolCallCard";
@@ -713,5 +716,6 @@ describe("FE-09 Role & Label Accessibility Testing Pass", () => {
     ).toBeInTheDocument();
   });
 });
+
 
 
