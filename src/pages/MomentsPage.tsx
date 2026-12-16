@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   Heart,
@@ -62,6 +62,7 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
   const [storyDraft, setStoryDraft] = useState("");
   const [searchDrawerOpen, setSearchDrawerOpen] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!searchDrawerOpen) return;
@@ -231,6 +232,7 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
               {user.initials}
             </span>
             <input
+              ref={composerInputRef}
               type="text"
               value={composerText}
               onChange={(event) => setComposerText(event.target.value)}
@@ -263,7 +265,39 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
           )}
 
           <div className="space-y-4">
-            {filteredMoments.map((moment) => (
+            {filteredMoments.length === 0 ? (
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-6 text-center dark:border-[#262626] dark:bg-[#121212]">
+                <p className="text-sm font-semibold text-neutral-950 dark:text-white">
+                  No Moments match this filter
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Clear your active topic or search filter, or share a fresh Moment above.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {(searchQuery || selectedTopic || activeTab !== "For you") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery("");
+                        setSelectedTopic(null);
+                        setActiveTab("For you");
+                      }}
+                      className="rounded-full bg-neutral-950 px-4 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => composerInputRef.current?.focus()}
+                    className="rounded-full border border-neutral-200 px-4 py-1.5 text-xs font-semibold text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#191919]"
+                  >
+                    Write a Moment
+                  </button>
+                </div>
+              </div>
+            ) : (
+              filteredMoments.map((moment) => (
               <article
                 key={moment.id}
                 className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]"
@@ -381,7 +415,8 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
                   </div>
                 </div>
               </article>
-            ))}
+            ))
+            )}
           </div>
         </div>
       </section>

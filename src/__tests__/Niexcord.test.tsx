@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { PlaygroundDemo } from "../../playground/PlaygroundDemo";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { StreamingMarkdown } from "../components/StreamingMarkdown";
 import { ToolCallCard } from "../components/ToolCallCard";
 import App from "../App";
@@ -813,6 +814,203 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
       screen.getByText("Finalize December 2026 release checklist")
     ).toBeInTheDocument();
   });
+
+  it("handles mid-stream SSE failure and 429 rate limits by preserving partial tokens and recovering via guarded Retry this message", async () => {
+    const encoder = new TextEncoder();
+    let callCount = 0;
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/auth/login")) {
+        return createJsonResponse({
+          user: {
+            id: "user-neix",
+            handle: "neix",
+            displayName: "Nehal Nagalwade",
+            email: "neix@niexcord.app",
+            role: "user",
+          },
+          token: "mock-token",
+          provider: "local",
+        });
+      }
+
+      if (url.includes("/api/niex-ai")) {
+        callCount += 1;
+        // Call 1: Mid-stream SSE drop after partial tokens
+        if (callCount === 1) {
+          const frames = [
+            'data: {"token":"Inspecting workspace context... "}\n\n',
+            'data: {"token":"streaming **partial"}\n\n',
+            'data: {"error":"Stream interrupted mid-response (simulated connection drop).","code":"MID_STREAM_DROP"}\n\n',
+          ];
+          let idx = 0;
+          const mockReader = {
+            read: jest.fn(async (): Promise<{ done: boolean; value?: Uint8Array }> => {
+              if (idx >= frames.length) return { done: true };
+              return { done: false, value: encoder.encode(frames[idx++]) };
+            }),
+            cancel: jest.fn(async () => undefined),
+          };
+          return {
+            ok: true,
+            status: 200,
+            body: { getReader: () => mockReader },
+          } as unknown as Response;
+        }
+
+        // Call 2: Retry succeeds
+        if (callCount === 2) {
+          return createJsonResponse({
+            reply: "Recovered **full plan** cleanly.",
+            model: "gemini-2.5-flash",
+            demoMode: false,
+          });
+        }
+
+        // Call 3: HTTP 429 rate limit
+        return createJsonResponse(
+          {
+            error:
+              "Rate limit reached (429). Too many requests — please wait a moment and retry.",
+          },
+          false,
+          429
+        );
+      }
+
+      return createJsonResponse({}, false, 404);
+    }) as jest.Mock;
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Navigate to Niex AI" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Niex AI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test Mid-Stream Drop" }));
+
+    // Asserts partial tokens preserved + error UI + Retry this message button rendered
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Retry this message" })
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Inspecting workspace context/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Stream interrupted mid-response (simulated connection drop).")
+    ).toBeInTheDocument();
+
+    // Retry replaces failed message in place without duplicating user prompt
+    const retryBtn = screen.getByRole("button", { name: "Retry this message" });
+    fireEvent.click(retryBtn);
+    await waitFor(() => {
+      expect(screen.getByText("full plan")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "Retry this message" })).not.toBeInTheDocument();
+    const messageHistory = screen.getByLabelText("Niex AI message history");
+    expect(within(messageHistory).getAllByText("Stream sprint checklist")).toHaveLength(1);
+
+    // 429 rate limit renders dedicated rate-limit alert and Retry button
+    fireEvent.click(screen.getByRole("button", { name: "Test 429 Limit" }));
+    await waitFor(() => {
+      expect(screen.getByText("Rate Limit Reached (429)")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("button", { name: "Retry this message" })
+    ).toBeInTheDocument();
+  });
+
+  it("supports ChatGPT-style multi-thread history, mobile drawer, thread deletion with Undo, ErrorBoundary fallback, and actionable empty states", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Navigate to Niex AI" })).toBeInTheDocument();
+    });
+
+    // Multi-thread creation, auto-titling, switching, mobile drawer, and delete + undo
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Niex AI" }));
+    fireEvent.change(screen.getByLabelText("Message Niex AI"), {
+      target: { value: "First saved thread topic" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message to Niex AI" }));
+    await waitFor(() => {
+      expect(
+        screen.getByText("Here is a focused schedule for @neix in Niexcord.")
+      ).toBeInTheDocument();
+    });
+
+    // Open mobile History drawer and create a new thread
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation history" }));
+    const historyDrawer = screen.getByRole("dialog", { name: "Conversation history" });
+    fireEvent.click(within(historyDrawer).getByRole("button", { name: "New Chat" }));
+    expect(screen.queryByRole("dialog", { name: "Conversation history" })).not.toBeInTheDocument();
+
+    // Send prompt in second thread, then delete it and verify Undo restores it
+    fireEvent.change(screen.getByLabelText("Message Niex AI"), {
+      target: { value: "Second thread topic" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message to Niex AI" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Delete conversation Second thread topic" })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete conversation Second thread topic" })
+    );
+    expect(screen.getByText(/Deleted “Second thread topic”/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      screen.getByRole("button", { name: "Delete conversation Second thread topic" })
+    ).toBeInTheDocument();
+
+    // Actionable empty states in Chats and Moments
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Chats" }));
+    fireEvent.change(screen.getByLabelText("Search chats"), {
+      target: { value: "nonexistent-user-xyz" },
+    });
+    expect(screen.getByText("No matching conversations")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("button", { name: /@lucifer_ux/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Moments" }));
+    fireEvent.change(screen.getByLabelText("Search Moments"), {
+      target: { value: "nonexistent-moment-xyz" },
+    });
+    expect(screen.getByText("No Moments match this filter")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByText("No Moments match this filter")).not.toBeInTheDocument();
+
+    // ErrorBoundary catches runtime child render errors cleanly
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+    const ThrowingChild = ({ shouldThrow }: { shouldThrow: boolean }) => {
+      if (shouldThrow) throw new Error("Simulated render crash");
+      return <div>Recovered child view</div>;
+    };
+    const onReturnToChats = jest.fn();
+    const { rerender } = render(
+      <ErrorBoundary onReturnToChats={onReturnToChats}>
+        <ThrowingChild shouldThrow={true} />
+      </ErrorBoundary>
+    );
+    expect(screen.getByText("Something went wrong in this view")).toBeInTheDocument();
+    expect(screen.getByText("Simulated render crash")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Return to Chats" }));
+    expect(onReturnToChats).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ErrorBoundary onReturnToChats={onReturnToChats}>
+        <ThrowingChild shouldThrow={false} />
+      </ErrorBoundary>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload View" }));
+    expect(screen.getByText("Recovered child view")).toBeInTheDocument();
+    consoleErrorSpy.mockRestore();
+  });
 });
+
 
 

@@ -130,7 +130,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
       <nav
         aria-label="Mobile bottom navigation"
-        className="fixed right-0 bottom-0 left-0 z-30 flex h-13 items-center justify-around border-t border-neutral-200 bg-white px-1 dark:border-[#262626] dark:bg-black md:hidden"
+        className="fixed right-0 bottom-0 left-0 z-30 flex h-[calc(3.25rem+env(safe-area-inset-bottom))] items-center justify-around border-t border-neutral-200 bg-white px-1 pb-[env(safe-area-inset-bottom)] dark:border-[#262626] dark:bg-black md:hidden"
       >
         {bottomTabs.map((tab) => {
           const active = currentRoute === tab.route;

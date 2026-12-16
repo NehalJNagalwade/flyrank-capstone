@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Calendar,
   CheckSquare,
@@ -55,6 +55,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
 
   const [noteTitle, setNoteTitle] = useState("");
   const [noteBody, setNoteBody] = useState("");
+  const taskInputRef = useRef<HTMLInputElement | null>(null);
+  const noteTitleInputRef = useRef<HTMLInputElement | null>(null);
 
   const scopedTasks = tasks.filter((t) => t.workspace === workspaceScope);
 
@@ -258,6 +260,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           <>
             <form onSubmit={handleTaskSubmit} className="mb-5">
               <input
+                ref={taskInputRef}
                 type="text"
                 value={taskInput}
                 onChange={(event) => setTaskInput(event.target.value)}
@@ -268,9 +271,30 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             </form>
 
             {scopedTasks.length === 0 ? (
-              <p className="py-10 text-center text-xs text-neutral-500">
-                No tasks. Write anything above to add one.
-              </p>
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-6 text-center dark:border-[#262626] dark:bg-[#121212]">
+                <p className="text-sm font-semibold text-neutral-950 dark:text-white">
+                  No tasks in {workspaceScope}
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Add a quick task above or ask Niex AI to plan your sprint.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => taskInputRef.current?.focus()}
+                    className="rounded-full bg-neutral-950 px-4 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
+                  >
+                    Add Sprint Task
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenNiexAI}
+                    className="rounded-full border border-neutral-200 px-4 py-1.5 text-xs font-semibold text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#191919]"
+                  >
+                    Plan with Niex AI
+                  </button>
+                </div>
+              </div>
             ) : (
               <ul className="space-y-2">
                 {scopedTasks.map((task) => (
@@ -322,6 +346,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
               className="rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 dark:border-[#262626] dark:bg-[#121212]"
             >
               <input
+                ref={noteTitleInputRef}
                 type="text"
                 value={noteTitle}
                 onChange={(e) => setNoteTitle(e.target.value)}
@@ -348,24 +373,42 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             </form>
 
             <div className="space-y-3">
-              {notes.map((note) => (
-                <article
-                  key={note.id}
-                  className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="truncate text-sm font-semibold text-neutral-950 dark:text-white">
-                      {note.title}
-                    </h3>
-                    <span className="shrink-0 font-mono-tabular text-[11px] text-neutral-500">
-                      {note.updatedAt}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
-                    {note.body}
+              {notes.length === 0 ? (
+                <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-6 text-center dark:border-[#262626] dark:bg-[#121212]">
+                  <p className="text-sm font-semibold text-neutral-950 dark:text-white">
+                    No notes yet
                   </p>
-                </article>
-              ))}
+                  <p className="mt-1 text-xs text-neutral-500">
+                    Capture architecture decisions, checklists, or quick snippets.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => noteTitleInputRef.current?.focus()}
+                    className="mt-3 rounded-full bg-neutral-950 px-4 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
+                  >
+                    Write first note
+                  </button>
+                </div>
+              ) : (
+                notes.map((note) => (
+                  <article
+                    key={note.id}
+                    className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="truncate text-sm font-semibold text-neutral-950 dark:text-white">
+                        {note.title}
+                      </h3>
+                      <span className="shrink-0 font-mono-tabular text-[11px] text-neutral-500">
+                        {note.updatedAt}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+                      {note.body}
+                    </p>
+                  </article>
+                ))
+              )}
             </div>
           </div>
         )}
@@ -503,7 +546,16 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
             December {selectedDay}, 2026
           </p>
           {dayEvents.length === 0 ? (
-            <p className="mt-2 text-xs text-neutral-500">Nothing scheduled</p>
+            <div className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-center dark:border-[#262626] dark:bg-[#121212]">
+              <p className="text-xs text-neutral-500">Nothing scheduled</p>
+              <button
+                type="button"
+                onClick={() => setEventModalOpen(true)}
+                className="mt-2.5 rounded-full bg-neutral-950 px-3.5 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
+              >
+                Schedule Event
+              </button>
+            </div>
           ) : (
             <ul className="mt-2 space-y-2">
               {dayEvents.map((evt) => (

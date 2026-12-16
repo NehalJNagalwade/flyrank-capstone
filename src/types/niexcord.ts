@@ -309,6 +309,15 @@ export type NiexToolPart =
       errorText?: string;
     };
 
+export type SimulateFailureMode = "mid-stream" | "rate-limit" | "network";
+
+export interface NiexAIErrorInfo {
+  message: string;
+  code?: string;
+  statusCode?: number;
+  retryPrompt: string;
+}
+
 export interface NiexAIMessage {
   id: string;
   role: "user" | "assistant";
@@ -316,6 +325,7 @@ export interface NiexAIMessage {
   timestamp: string;
   model?: string;
   toolParts?: NiexToolPart[];
+  error?: NiexAIErrorInfo;
 }
 
 export interface NiexAIChatSession {

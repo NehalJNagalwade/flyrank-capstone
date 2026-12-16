@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   Calendar,
@@ -7,13 +8,17 @@ import {
   Clock,
   Fingerprint,
   FolderKanban,
+  History,
   ListTodo,
-  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
+  RotateCcw,
   Search,
   Shield,
   Square,
   SquarePen,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react";
@@ -21,7 +26,7 @@ import {
   NIEX_AI_MODEL_CONFIG,
   NIEX_AI_PROMPT_PRESETS,
 } from "../config/niexAiConfig";
-import { streamNiexAIPrompt } from "../services/niexAiService";
+import { NiexAIStreamError, streamNiexAIPrompt } from "../services/niexAiService";
 import { queryWorkspaceOverviewTool } from "../tools/niexTools";
 import type {
   CalendarEvent,
@@ -31,6 +36,7 @@ import type {
   NiexAIMessage,
   NiexAIReminder,
   NiexToolPart,
+  SimulateFailureMode,
   ThemeMode,
   UserProfile,
   WorkspaceTask,
@@ -57,6 +63,12 @@ interface NiexAIPageProps {
 }
 
 type ContextPanelTab = "tasks" | "privacy" | "reminders" | "memory";
+
+interface UndoDeleteState {
+  session: NiexAIChatSession;
+  index: number;
+  previousActiveId: string;
+}
 
 function upsertToolPart(
   existing: NiexToolPart[] | undefined,
@@ -90,11 +102,14 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   const [memoryBannerVisible, setMemoryBannerVisible] = useState(true);
   const [contextTab, setContextTab] = useState<ContextPanelTab>("reminders");
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [desktopHistoryOpen, setDesktopHistoryOpen] = useState(true);
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
   const [reminderInput, setReminderInput] = useState("");
   const [isPinnedToBottom, setIsPinnedToBottom] = useState(true);
+  const [undoDelete, setUndoDelete] = useState<UndoDeleteState | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -117,6 +132,17 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   }, [activeSession?.messages, isPinnedToBottom]);
 
   useEffect(() => {
+    if (!mobileHistoryOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileHistoryOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileHistoryOpen]);
+
+  useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
     };
@@ -137,6 +163,17 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     setIsPinnedToBottom(true);
   };
 
+  const handleSelectSession = (sessionId: string) => {
+    if (isStreaming) {
+      abortControllerRef.current?.abort();
+      setIsStreaming(false);
+      setStreamingMessageId(null);
+      setRetryingMessageId(null);
+    }
+    setActiveSessionId(sessionId);
+    setMobileHistoryOpen(false);
+  };
+
   const handleNewChat = () => {
     if (isStreaming) {
       abortControllerRef.current?.abort();
@@ -151,9 +188,57 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     sessionsRef.current = next;
     onUpdateSessions(next);
     setActiveSessionId(newSess.id);
-    setErrorMsg(null);
+    setMobileHistoryOpen(false);
     setIsStreaming(false);
     setStreamingMessageId(null);
+    setRetryingMessageId(null);
+  };
+
+  const handleDeleteSession = (sessionId: string) => {
+    const currentList = sessionsRef.current;
+    const idx = currentList.findIndex((s) => s.id === sessionId);
+    if (idx === -1) return;
+
+    const deletedSession = currentList[idx];
+    const remaining = currentList.filter((s) => s.id !== sessionId);
+    let nextSessions = remaining;
+    let nextActive = activeSession?.id ?? "";
+
+    if (remaining.length === 0) {
+      const replacement: NiexAIChatSession = {
+        id: `ai-sess-${Date.now()}`,
+        title: "New conversation",
+        updatedAt: "Just now",
+        messages: [],
+      };
+      nextSessions = [replacement];
+      nextActive = replacement.id;
+    } else if (sessionId === activeSession?.id) {
+      nextActive = remaining[0].id;
+    }
+
+    sessionsRef.current = nextSessions;
+    onUpdateSessions(nextSessions);
+    setActiveSessionId(nextActive);
+    setUndoDelete({
+      session: deletedSession,
+      index: idx,
+      previousActiveId: sessionId,
+    });
+  };
+
+  const handleUndoDelete = () => {
+    if (!undoDelete) return;
+    const restored = [...sessionsRef.current];
+    const filtered = restored.filter(
+      (s) => !(s.messages.length === 0 && s.title === "New conversation" && restored.length === 1)
+    );
+    const insertIdx = Math.min(undoDelete.index, filtered.length);
+    filtered.splice(insertIdx, 0, undoDelete.session);
+    sessionsRef.current = filtered;
+    onUpdateSessions(filtered);
+    setActiveSessionId(undoDelete.session.id);
+    setUndoDelete(null);
   };
 
   const handleStopStreaming = () => {
@@ -161,6 +246,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     abortControllerRef.current = null;
     setIsStreaming(false);
     setStreamingMessageId(null);
+    setRetryingMessageId(null);
   };
 
   const patchMessageToolPart = (
@@ -184,7 +270,115 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     onUpdateSessions(nextSessions);
   };
 
-  const executePrompt = async (rawText: string) => {
+  const runStreamIntoAssistantMessage = async (params: {
+    sessionId: string;
+    assistantMsgId: string;
+    promptText: string;
+    historyForRequest: { role: "user" | "assistant"; content: string }[];
+    simulateFailure?: SimulateFailureMode;
+  }) => {
+    const { sessionId, assistantMsgId, promptText, historyForRequest, simulateFailure } = params;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    let accumulated = "";
+    let sawToolPart = false;
+
+    try {
+      const result = await streamNiexAIPrompt({
+        message: promptText,
+        userHandle: user.handle,
+        authToken,
+        history: historyForRequest,
+        signal: controller.signal,
+        simulateFailure,
+        toolContext: { tasks, events, docks },
+        onToolPart: (toolPart) => {
+          sawToolPart = true;
+          patchMessageToolPart(sessionId, assistantMsgId, toolPart);
+        },
+        onToken: (token) => {
+          accumulated += token;
+          const nextSessions = sessionsRef.current.map((s) =>
+            s.id === sessionId
+              ? {
+                  ...s,
+                  messages: s.messages.map((m) =>
+                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
+                  ),
+                }
+              : s
+          );
+          sessionsRef.current = nextSessions;
+          onUpdateSessions(nextSessions);
+        },
+      });
+
+      const finalContent = accumulated || result.reply;
+      const finalizedSessions = sessionsRef.current.map((s) =>
+        s.id === sessionId
+          ? {
+              ...s,
+              messages: s.messages.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      content: finalContent || (sawToolPart ? "" : "(Stopped)"),
+                      model: result.model,
+                      error: undefined,
+                    }
+                  : m
+              ),
+            }
+          : s
+      );
+      sessionsRef.current = finalizedSessions;
+      onUpdateSessions(finalizedSessions);
+    } catch (err: unknown) {
+      const streamError = err instanceof NiexAIStreamError ? err : null;
+      const preservedContent = accumulated || streamError?.partialReply || "";
+      const errorMessage =
+        err instanceof Error
+          ? err.message
+          : "Unable to complete Niex AI response.";
+
+      const erroredSessions = sessionsRef.current.map((s) =>
+        s.id === sessionId
+          ? {
+              ...s,
+              messages: s.messages.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      content: preservedContent,
+                      error: {
+                        message: errorMessage,
+                        code: streamError?.code,
+                        statusCode: streamError?.statusCode,
+                        retryPrompt: promptText,
+                      },
+                    }
+                  : m
+              ),
+            }
+          : s
+      );
+      sessionsRef.current = erroredSessions;
+      onUpdateSessions(erroredSessions);
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setIsStreaming(false);
+      setStreamingMessageId(null);
+      setRetryingMessageId(null);
+    }
+  };
+
+  const executePrompt = async (
+    rawText: string,
+    simulateFailure?: SimulateFailureMode
+  ) => {
     const trimmed = rawText.trim();
     if (!trimmed || isStreaming || !activeSession) return;
 
@@ -231,76 +425,59 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     onUpdateSessions(initialUpdated);
 
     setPromptInput("");
-    setErrorMsg(null);
     setIsPinnedToBottom(true);
     setIsStreaming(true);
     setStreamingMessageId(assistantMsgId);
 
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+    await runStreamIntoAssistantMessage({
+      sessionId: targetSessionId,
+      assistantMsgId,
+      promptText: trimmed,
+      historyForRequest,
+      simulateFailure,
+    });
+  };
 
-    let accumulated = "";
-    let sawToolPart = false;
-    try {
-      const result = await streamNiexAIPrompt({
-        message: trimmed,
-        userHandle: user.handle,
-        authToken,
-        history: historyForRequest,
-        signal: controller.signal,
-        toolContext: { tasks, events, docks },
-        onToolPart: (toolPart) => {
-          sawToolPart = true;
-          patchMessageToolPart(targetSessionId, assistantMsgId, toolPart);
-        },
-        onToken: (token) => {
-          accumulated += token;
-          const nextSessions = sessionsRef.current.map((s) =>
-            s.id === targetSessionId
-              ? {
-                  ...s,
-                  messages: s.messages.map((m) =>
-                    m.id === assistantMsgId ? { ...m, content: accumulated } : m
-                  ),
-                }
-              : s
-          );
-          sessionsRef.current = nextSessions;
-          onUpdateSessions(nextSessions);
-        },
-      });
+  const handleRetryFailedMessage = async (
+    sessionId: string,
+    assistantMsgId: string,
+    retryPrompt: string
+  ) => {
+    if (isStreaming || retryingMessageId) return;
+    const targetSession = sessionsRef.current.find((s) => s.id === sessionId);
+    if (!targetSession) return;
 
-      const finalContent = accumulated || result.reply;
-      const finalizedSessions = sessionsRef.current.map((s) =>
-        s.id === targetSessionId
-          ? {
-              ...s,
-              messages: s.messages.map((m) =>
-                m.id === assistantMsgId
-                  ? {
-                      ...m,
-                      content:
-                        finalContent || (sawToolPart ? "" : "(Stopped)"),
-                      model: result.model,
-                    }
-                  : m
-              ),
-            }
-          : s
-      );
-      sessionsRef.current = finalizedSessions;
-      onUpdateSessions(finalizedSessions);
-    } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Unable to reach Niex AI service."
-      );
-    } finally {
-      if (abortControllerRef.current === controller) {
-        abortControllerRef.current = null;
-      }
-      setIsStreaming(false);
-      setStreamingMessageId(null);
-    }
+    const msgIndex = targetSession.messages.findIndex((m) => m.id === assistantMsgId);
+    const historyBefore = targetSession.messages
+      .slice(0, Math.max(0, msgIndex - 1))
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    const resetSessions = sessionsRef.current.map((s) =>
+      s.id === sessionId
+        ? {
+            ...s,
+            messages: s.messages.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, content: "", error: undefined, timestamp: "Just now" }
+                : m
+            ),
+          }
+        : s
+    );
+    sessionsRef.current = resetSessions;
+    onUpdateSessions(resetSessions);
+
+    setIsPinnedToBottom(true);
+    setIsStreaming(true);
+    setStreamingMessageId(assistantMsgId);
+    setRetryingMessageId(assistantMsgId);
+
+    await runStreamIntoAssistantMessage({
+      sessionId,
+      assistantMsgId,
+      promptText: retryPrompt,
+      historyForRequest: historyBefore,
+    });
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -395,136 +572,203 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     setReminderInput("");
   };
 
-  return (
-    <div className="grid h-full min-h-0 min-w-0 grid-cols-1 overflow-x-hidden lg:grid-cols-[230px_1fr_290px]">
-      <aside
-        aria-label="Niex AI conversations"
-        className="hidden flex-col justify-between border-r border-neutral-200 bg-white p-3 dark:border-[#262626] dark:bg-black lg:flex"
-      >
-        <div>
-          <div className="mb-3 flex items-center justify-between px-1">
+  const renderHistoryContent = (isMobileDrawer: boolean) => (
+    <div className="flex h-full min-h-0 flex-col justify-between">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mb-3 flex items-center justify-between px-1">
+          <button
+            type="button"
+            onClick={onBackToChats}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 hover:opacity-80 dark:text-white"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Niex AI</span>
+          </button>
+          {isMobileDrawer ? (
             <button
               type="button"
-              onClick={onBackToChats}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-950 hover:opacity-80 dark:text-white"
+              onClick={() => setMobileHistoryOpen(false)}
+              aria-label="Close conversation history"
+              className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-[#121212]"
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Niex AI</span>
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
+          ) : (
             <button
               type="button"
-              onClick={handleNewChat}
-              aria-label="Start new Niex AI chat"
-              className="rounded p-1 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-[#121212]"
+              onClick={() => setDesktopHistoryOpen(false)}
+              aria-label="Collapse conversation history"
+              aria-expanded={desktopHistoryOpen}
+              className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-[#121212]"
             >
-              <SquarePen className="h-4 w-4" aria-hidden="true" />
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
             </button>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={handleNewChat}
+            aria-label="New Chat"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>New Chat</span>
+          </button>
+
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search chats"
+              aria-label={isMobileDrawer ? "Search history drawer" : "Search Niex AI chats"}
+              className="w-full rounded-lg border border-neutral-200 bg-neutral-50 py-1.5 pr-2 pl-8 text-xs text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-400 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white"
+            />
           </div>
 
-          <div className="space-y-1">
-            <button
-              type="button"
-              onClick={handleNewChat}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-neutral-950 hover:bg-neutral-100 dark:text-white dark:hover:bg-[#121212]"
-            >
-              <SquarePen className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>New chat</span>
-            </button>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search chats"
-                aria-label="Search Niex AI chats"
-                className="w-full rounded-lg border border-transparent bg-transparent py-1.5 pr-2 pl-8 text-xs text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-200 focus:bg-neutral-50 focus:outline-none dark:text-white dark:focus:border-[#262626] dark:focus:bg-[#121212]"
-              />
-            </div>
+          <div className="grid grid-cols-2 gap-1 pt-0.5">
             <button
               type="button"
               onClick={() => setContextTab("tasks")}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-[#121212]"
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-neutral-200 px-2 py-1.5 text-[11px] font-medium text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-400 dark:hover:bg-[#121212]"
             >
-              <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+              <FolderKanban className="h-3 w-3" aria-hidden="true" />
               <span>Projects</span>
             </button>
             <button
               type="button"
               onClick={() => setContextTab("reminders")}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-[#121212]"
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-neutral-200 px-2 py-1.5 text-[11px] font-medium text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-400 dark:hover:bg-[#121212]"
             >
-              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              <Calendar className="h-3 w-3" aria-hidden="true" />
               <span>Upcoming</span>
             </button>
           </div>
+        </div>
 
-          <div className="mt-4 border-t border-neutral-200 pt-3 dark:border-[#262626]">
-            <p className="px-2 text-[11px] font-medium text-neutral-500">Recents</p>
-            {filteredSessions.every((s) => s.messages.length === 0) ? (
-              <div className="mt-8 px-3 text-center">
-                <MessageSquare
-                  className="mx-auto h-5 w-5 text-neutral-400"
-                  aria-hidden="true"
-                />
-                <p className="mt-2 text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                  Your conversations will appear here
-                </p>
-                <p className="mt-0.5 text-[11px] text-neutral-500">
-                  Start a new chat when you&apos;re ready.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleNewChat}
-                  className="mt-3 rounded-full bg-neutral-950 px-3.5 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
-                >
-                  Start a chat
-                </button>
-              </div>
-            ) : (
-              <ul className="mt-2 space-y-1">
-                {filteredSessions
-                  .filter((s) => s.messages.length > 0 || s.id === activeSession?.id)
-                  .map((sess) => (
-                    <li key={sess.id}>
-                      <button
-                        type="button"
-                        onClick={() => setActiveSessionId(sess.id)}
-                        className={`w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs ${
-                          sess.id === activeSession?.id
-                            ? "bg-neutral-100 font-semibold text-neutral-950 dark:bg-[#171717] dark:text-white"
-                            : "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-[#121212]"
-                        }`}
-                      >
-                        {sess.title}
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-            )}
+        <div className="mt-4 border-t border-neutral-200 pt-3 dark:border-[#262626]">
+          <div className="flex items-center justify-between px-1">
+            <p className="text-[11px] font-medium text-neutral-500">
+              Saved threads
+            </p>
+            <span className="font-mono-tabular text-[11px] text-neutral-500">
+              {sessions.length}
+            </span>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2 dark:border-[#262626] dark:bg-[#121212]">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-purple-600 text-[10px] font-bold text-white">
-            {user.initials}
-          </span>
-          <span className="text-xs font-medium text-neutral-950 dark:text-white">
-            {user.handle}
-          </span>
+          {filteredSessions.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 text-center dark:border-[#262626] dark:bg-[#121212]">
+              <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                No matching conversations
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className="mt-2 rounded-full border border-neutral-300 px-3 py-1 text-[11px] font-semibold text-neutral-950 hover:bg-neutral-200 dark:border-[#262626] dark:text-white dark:hover:bg-[#1f1f1f]"
+              >
+                Clear search
+              </button>
+            </div>
+          ) : (
+            <ul className="mt-2 space-y-1">
+              {filteredSessions.map((sess) => {
+                const isActive = sess.id === activeSession?.id;
+                return (
+                  <li
+                    key={sess.id}
+                    className={`group flex items-center gap-1 rounded-lg pr-1 ${
+                      isActive
+                        ? "bg-neutral-100 dark:bg-[#171717]"
+                        : "hover:bg-neutral-100/70 dark:hover:bg-[#121212]"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSession(sess.id)}
+                      aria-current={isActive ? "true" : undefined}
+                      className={`min-w-0 flex-1 truncate px-2.5 py-2 text-left text-xs ${
+                        isActive
+                          ? "font-semibold text-neutral-950 dark:text-white"
+                          : "text-neutral-600 dark:text-neutral-400"
+                      }`}
+                    >
+                      <span className="block truncate">{sess.title}</span>
+                      <span className="block font-mono-tabular text-[10px] text-neutral-500">
+                        {sess.messages.length} msgs · {sess.updatedAt}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSession(sess.id)}
+                      aria-label={`Delete conversation ${sess.title}`}
+                      className="shrink-0 rounded p-1.5 text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-950 dark:hover:bg-neutral-800 dark:hover:text-white"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
-      </aside>
+      </div>
+
+      <div className="mt-3 flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2 dark:border-[#262626] dark:bg-[#121212]">
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-purple-600 text-[10px] font-bold text-white">
+          {user.initials}
+        </span>
+        <span className="truncate text-xs font-medium text-neutral-950 dark:text-white">
+          @{user.handle}
+        </span>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 min-w-0 overflow-hidden bg-white dark:bg-black">
+      {desktopHistoryOpen && (
+        <aside
+          aria-label="Niex AI conversations"
+          className="hidden shrink-0 border-r border-neutral-200 bg-white p-3 dark:border-[#262626] dark:bg-black lg:flex lg:w-64 lg:flex-col"
+        >
+          {renderHistoryContent(false)}
+        </aside>
+      )}
 
       <section
         aria-label="Niex AI chat canvas"
-        className="relative flex min-h-0 min-w-0 flex-col bg-white dark:bg-black"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-black"
       >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-3 dark:border-[#262626] sm:px-5">
-          <div className="flex items-center gap-2">
-            <span className="rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-white">
+        <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-3 dark:border-[#262626] sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            {!desktopHistoryOpen && (
+              <button
+                type="button"
+                onClick={() => setDesktopHistoryOpen(true)}
+                aria-label="Expand conversation history"
+                aria-expanded={desktopHistoryOpen}
+                className="hidden rounded-lg border border-neutral-200 p-1.5 text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] lg:inline-flex"
+              >
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMobileHistoryOpen(true)}
+              aria-label="Open conversation history"
+              aria-expanded={mobileHistoryOpen}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-200 dark:hover:bg-[#121212] lg:hidden"
+            >
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>History</span>
+            </button>
+            <span className="truncate rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-semibold text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-white">
               Niex AI 1.5
             </span>
             <span className="hidden font-mono-tabular text-[11px] text-neutral-500 sm:inline">
@@ -536,7 +780,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
             <button
               type="button"
               onClick={handleNewChat}
-              aria-label="New chat thread"
+              aria-label="Start new Niex AI chat"
               className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] lg:hidden"
             >
               <SquarePen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -546,13 +790,41 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               <button
                 type="button"
                 onClick={() => setRightPanelOpen(true)}
-                className="text-xs font-medium text-neutral-500 hover:text-neutral-950 dark:hover:text-white"
+                className="hidden text-xs font-medium text-neutral-500 hover:text-neutral-950 dark:hover:text-white xl:inline-flex"
               >
                 Show context
               </button>
             )}
           </div>
         </div>
+
+        {undoDelete && (
+          <div
+            role="status"
+            className="mx-3 mt-3 flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs dark:border-[#262626] dark:bg-[#121212] sm:mx-5"
+          >
+            <span className="truncate text-neutral-700 dark:text-neutral-300">
+              Deleted &ldquo;{undoDelete.session.title}&rdquo;.
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={handleUndoDelete}
+                className="font-semibold text-neutral-950 underline dark:text-white"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={() => setUndoDelete(null)}
+                aria-label="Dismiss deleted thread notice"
+                className="rounded p-0.5 text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {memoryBannerVisible && (
           <div className="mx-3 mt-3 flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs dark:border-[#262626] dark:bg-[#121212] sm:mx-5 sm:px-4">
@@ -592,18 +864,46 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                 {theme === "dark" ? "Night mode" : "Day mode"}, {user.handle}. What should
                 Niex AI help with?
               </h1>
+              <p className="mt-1.5 text-xs text-neutral-500">
+                Start from a workspace prompt or test resilient stream recovery below.
+              </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {NIEX_AI_PROMPT_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
+                    disabled={isStreaming}
                     onClick={() => void executePrompt(preset.prompt)}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-200 bg-neutral-50 px-3.5 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:border-neutral-400 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-300 dark:hover:border-neutral-600"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-200 bg-neutral-50 px-3.5 py-1.5 text-xs font-medium text-neutral-700 transition-colors hover:border-neutral-400 disabled:opacity-50 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-300 dark:hover:border-neutral-600"
                   >
                     <Wrench className="h-3 w-3 text-neutral-500" aria-hidden="true" />
                     <span>{preset.label}</span>
                   </button>
                 ))}
+              </div>
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={isStreaming}
+                  onClick={() =>
+                    void executePrompt("Stream sprint checklist", "mid-stream")
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1 text-[11px] font-medium text-neutral-600 hover:border-neutral-400 hover:text-neutral-950 disabled:opacity-50 dark:border-[#262626] dark:text-neutral-400 dark:hover:border-neutral-600 dark:hover:text-white"
+                >
+                  <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                  <span>Test Mid-Stream Drop</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isStreaming}
+                  onClick={() =>
+                    void executePrompt("Check workspace status", "rate-limit")
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1 text-[11px] font-medium text-neutral-600 hover:border-neutral-400 hover:text-neutral-950 disabled:opacity-50 dark:border-[#262626] dark:text-neutral-400 dark:hover:border-neutral-600 dark:hover:text-white"
+                >
+                  <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                  <span>Test 429 Limit</span>
+                </button>
               </div>
             </div>
           ) : (
@@ -613,6 +913,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                 const hasToolParts = Boolean(msg.toolParts && msg.toolParts.length > 0);
                 const isThinkingState =
                   isThisBubbleStreaming && msg.content.length === 0 && !hasToolParts;
+                const hasError = Boolean(msg.error);
 
                 return (
                   <div
@@ -648,18 +949,24 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                         ))}
 
                         {(isThinkingState || msg.content.length > 0) && (
-                          <div className="rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-100">
+                          <div className="min-h-[88px] rounded-2xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-100">
                             {isThinkingState ? (
                               <div
                                 role="status"
                                 aria-live="polite"
-                                className="inline-flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400"
+                                className="space-y-2.5"
                               >
-                                <span
-                                  aria-hidden="true"
-                                  className="h-2 w-2 animate-pulse rounded-full bg-neutral-950 dark:bg-white"
-                                />
-                                <span>Niex AI is thinking...</span>
+                                <div className="inline-flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-2 w-2 animate-pulse rounded-full bg-neutral-950 dark:bg-white"
+                                  />
+                                  <span>Niex AI is thinking...</span>
+                                </div>
+                                <div aria-hidden="true" className="space-y-2">
+                                  <div className="h-2.5 w-11/12 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
+                                  <div className="h-2.5 w-3/4 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
+                                </div>
                               </div>
                             ) : (
                               <StreamingMarkdown
@@ -669,21 +976,62 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                             )}
                           </div>
                         )}
+
+                        {msg.error && (
+                          <div
+                            role="alert"
+                            className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs dark:border-red-900/70 dark:bg-red-950/30"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-start gap-2">
+                                <AlertCircle
+                                  className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400"
+                                  aria-hidden="true"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-red-900 dark:text-red-200">
+                                    {msg.error.statusCode === 429
+                                      ? "Rate Limit Reached (429)"
+                                      : "Stream Interrupted"}
+                                  </p>
+                                  <p className="mt-0.5 text-red-800 dark:text-red-300">
+                                    {msg.error.message}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isStreaming || retryingMessageId === msg.id}
+                                onClick={() =>
+                                  void handleRetryFailedMessage(
+                                    activeSession.id,
+                                    msg.id,
+                                    msg.error?.retryPrompt ?? ""
+                                  )
+                                }
+                                aria-label="Retry this message"
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-neutral-950 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>
+                                  {retryingMessageId === msg.id
+                                    ? "Retrying..."
+                                    : "Retry this message"}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                     <span className="mt-1 text-[11px] text-neutral-500">
                       {msg.role === "assistant" && msg.model ? `${msg.model} · ` : ""}
+                      {hasError ? "Interrupted · " : ""}
                       {msg.timestamp}
                     </span>
                   </div>
                 );
               })}
-
-              {errorMsg && (
-                <p role="alert" className="text-xs text-red-500">
-                  {errorMsg}
-                </p>
-              )}
             </div>
           )}
         </div>
@@ -702,7 +1050,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
           </div>
         )}
 
-        <div className="px-3 pt-2 pb-4 sm:px-5">
+        <div className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-4">
           {activeSession && activeSession.messages.length > 0 && (
             <div className="mx-auto mb-2 flex max-w-2xl flex-wrap items-center gap-1.5">
               {NIEX_AI_PROMPT_PRESETS.slice(0, 3).map((preset) => (
@@ -717,6 +1065,28 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                   <span>{preset.label}</span>
                 </button>
               ))}
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={() =>
+                  void executePrompt("Stream sprint checklist", "mid-stream")
+                }
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 transition-colors hover:border-neutral-400 disabled:opacity-50 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-400 dark:hover:border-neutral-600"
+              >
+                <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                <span>Test Mid-Stream Drop</span>
+              </button>
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={() =>
+                  void executePrompt("Check workspace status", "rate-limit")
+                }
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-1 text-[11px] font-medium text-neutral-600 transition-colors hover:border-neutral-400 disabled:opacity-50 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-400 dark:hover:border-neutral-600"
+              >
+                <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                <span>Test 429 Limit</span>
+              </button>
             </div>
           )}
 
@@ -769,7 +1139,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
       {rightPanelOpen && (
         <aside
           aria-label="Niex AI context panel"
-          className="hidden flex-col border-l border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black xl:flex"
+          className="hidden w-[290px] shrink-0 flex-col border-l border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-black xl:flex"
         >
           <div className="flex justify-end">
             <button
@@ -948,6 +1318,24 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
             )}
           </div>
         </aside>
+      )}
+
+      {mobileHistoryOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Conversation history"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setMobileHistoryOpen(false);
+            }
+          }}
+          className="fixed inset-0 z-50 flex bg-black/75 lg:hidden"
+        >
+          <div className="flex h-full w-72 max-w-[85vw] flex-col border-r border-neutral-200 bg-white p-3 dark:border-[#262626] dark:bg-black">
+            {renderHistoryContent(true)}
+          </div>
+        </div>
       )}
     </div>
   );

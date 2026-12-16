@@ -215,10 +215,34 @@ app.post("/api/niex-ai", async (req, res) => {
       message?: unknown;
       history?: unknown;
       userHandle?: unknown;
+      simulateFailure?: unknown;
     };
     const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
     if (!rawMessage) {
       res.status(400).json({ error: "Message is required." });
+      return;
+    }
+
+    const simulateFailure =
+      body.simulateFailure === "mid-stream" ||
+      body.simulateFailure === "rate-limit" ||
+      body.simulateFailure === "network"
+        ? body.simulateFailure
+        : undefined;
+
+    if (simulateFailure === "rate-limit") {
+      res.setHeader("Retry-After", "5");
+      res.status(429).json({
+        error:
+          "Rate limit reached (429). Too many requests — please wait a moment and retry.",
+      });
+      return;
+    }
+
+    if (simulateFailure === "network") {
+      res.status(503).json({
+        error: "Network connection lost before response completed.",
+      });
       return;
     }
 
@@ -258,6 +282,25 @@ app.post("/api/niex-ai", async (req, res) => {
     const writeToolPart = (toolPart: NiexToolPart) => {
       res.write(`data: ${JSON.stringify({ toolPart })}\n\n`);
     };
+
+    if (simulateFailure === "mid-stream") {
+      writeToken("Inspecting workspace context... ");
+      await new Promise<void>((resolve) => setTimeout(resolve, 40));
+      if (!clientClosed) {
+        writeToken("streaming **partial");
+        await new Promise<void>((resolve) => setTimeout(resolve, 40));
+      }
+      if (!clientClosed) {
+        res.write(
+          `data: ${JSON.stringify({
+            error: "Stream interrupted mid-response (simulated connection drop).",
+            code: "MID_STREAM_DROP",
+          })}\n\n`
+        );
+        res.end();
+      }
+      return;
+    }
 
     const streamFallback = async (customText?: string) => {
       const text = customText ?? buildNiexFallbackMarkdown(rawMessage, userHandle);

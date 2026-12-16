@@ -188,6 +188,31 @@ export default async function handler(
     return;
   }
 
+  const simulateFailure =
+    parsedBody.simulateFailure === "mid-stream" ||
+    parsedBody.simulateFailure === "rate-limit" ||
+    parsedBody.simulateFailure === "network"
+      ? parsedBody.simulateFailure
+      : undefined;
+
+  if (simulateFailure === "rate-limit") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Retry-After", "5");
+    res.status(429).json({
+      error:
+        "Rate limit reached (429). Too many requests — please wait a moment and retry.",
+    });
+    return;
+  }
+
+  if (simulateFailure === "network") {
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.status(503).json({
+      error: "Network connection lost before response completed.",
+    });
+    return;
+  }
+
   const userHandle =
     typeof parsedBody.userHandle === "string" && parsedBody.userHandle.trim()
       ? parsedBody.userHandle.trim()
@@ -215,6 +240,25 @@ export default async function handler(
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   res.setHeader("Cache-Control", "no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
+
+  if (simulateFailure === "mid-stream") {
+    writeSseToken(res, "Inspecting workspace context... ");
+    await new Promise<void>((resolve) => setTimeout(resolve, 40));
+    if (!clientClosed) {
+      writeSseToken(res, "streaming **partial");
+      await new Promise<void>((resolve) => setTimeout(resolve, 40));
+    }
+    if (!clientClosed) {
+      res.write(
+        `data: ${JSON.stringify({
+          error: "Stream interrupted mid-response (simulated connection drop).",
+          code: "MID_STREAM_DROP",
+        })}\n\n`
+      );
+      res.end();
+    }
+    return;
+  }
 
   const handledByTool = await streamDetectedTool(res, rawMessage, () => clientClosed);
   if (handledByTool) {

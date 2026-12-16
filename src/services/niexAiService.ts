@@ -5,7 +5,7 @@ import {
   queryWorkspaceOverviewTool,
   type WorkspaceToolExecutionContext,
 } from "../tools/niexTools";
-import type { NiexToolPart } from "../types/niexcord";
+import type { NiexToolPart, SimulateFailureMode } from "../types/niexcord";
 
 export interface NiexAIReply {
   reply: string;
@@ -14,12 +14,34 @@ export interface NiexAIReply {
   aborted?: boolean;
 }
 
+export class NiexAIStreamError extends Error {
+  public readonly partialReply: string;
+  public readonly code?: string;
+  public readonly statusCode?: number;
+
+  public constructor(
+    message: string,
+    options?: {
+      partialReply?: string;
+      code?: string;
+      statusCode?: number;
+    }
+  ) {
+    super(message);
+    this.name = "NiexAIStreamError";
+    this.partialReply = options?.partialReply ?? "";
+    this.code = options?.code;
+    this.statusCode = options?.statusCode;
+  }
+}
+
 export interface StreamNiexAIParams {
   message: string;
   userHandle: string;
   history: { role: "user" | "assistant"; content: string }[];
   authToken?: string;
   signal?: AbortSignal;
+  simulateFailure?: SimulateFailureMode;
   toolContext?: WorkspaceToolExecutionContext;
   onToken: (token: string) => void;
   onToolPart?: (toolPart: NiexToolPart) => void;
@@ -57,6 +79,38 @@ async function emitFallbackTokens(
     demoMode: true,
     aborted: false,
   };
+}
+
+async function runSimulatedClientFailure(
+  mode: SimulateFailureMode,
+  onToken: (token: string) => void,
+  signal?: AbortSignal
+): Promise<never> {
+  if (mode === "rate-limit") {
+    throw new NiexAIStreamError(
+      "Rate limit reached (429). Too many requests — please wait a moment and retry.",
+      { partialReply: "", code: "RATE_LIMIT", statusCode: 429 }
+    );
+  }
+  if (mode === "network") {
+    throw new NiexAIStreamError(
+      "Network connection lost before response completed.",
+      { partialReply: "", code: "NETWORK_ERROR", statusCode: 503 }
+    );
+  }
+
+  let partial = "";
+  const sampleChunks = ["Inspecting workspace context... ", "streaming **partial"];
+  for (const chunk of sampleChunks) {
+    if (signal?.aborted) break;
+    partial += chunk;
+    onToken(chunk);
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  }
+  throw new NiexAIStreamError(
+    "Stream interrupted mid-response (simulated connection drop).",
+    { partialReply: partial, code: "MID_STREAM_DROP" }
+  );
 }
 
 async function emitLocalToolLifecycle(
@@ -153,9 +207,32 @@ async function emitLocalToolLifecycle(
   );
 }
 
+async function parseErrorMessageFromResponse(
+  response: Response,
+  fallbackMessage: string
+): Promise<string> {
+  try {
+    const raw =
+      typeof response.text === "function"
+        ? await response.text()
+        : JSON.stringify(await response.json());
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (typeof parsed.error === "string" && parsed.error.trim()) {
+      return parsed.error;
+    }
+  } catch {
+    // Ignore non-JSON error payloads
+  }
+  return fallbackMessage;
+}
+
 export async function streamNiexAIPrompt(
   params: StreamNiexAIParams
 ): Promise<NiexAIReply> {
+  if (params.simulateFailure === "network") {
+    return runSimulatedClientFailure("network", params.onToken, params.signal);
+  }
+
   const baseUrl = getApiBaseUrl();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -174,6 +251,7 @@ export async function streamNiexAIPrompt(
         message: params.message,
         userHandle: params.userHandle,
         history: params.history,
+        ...(params.simulateFailure ? { simulateFailure: params.simulateFailure } : {}),
       }),
     });
 
@@ -187,6 +265,38 @@ export async function streamNiexAIPrompt(
     }
 
     if (!response.ok) {
+      if (response.status === 429) {
+        const msg = await parseErrorMessageFromResponse(
+          response,
+          "Rate limit reached (429). Too many requests — please wait a moment and retry."
+        );
+        throw new NiexAIStreamError(msg, {
+          partialReply: "",
+          code: "RATE_LIMIT",
+          statusCode: 429,
+        });
+      }
+
+      if (response.status >= 500) {
+        const msg = await parseErrorMessageFromResponse(
+          response,
+          `Niex AI server error (${response.status}). Please retry in a moment.`
+        );
+        throw new NiexAIStreamError(msg, {
+          partialReply: "",
+          code: "SERVER_ERROR",
+          statusCode: response.status,
+        });
+      }
+
+      if (params.simulateFailure) {
+        return runSimulatedClientFailure(
+          params.simulateFailure,
+          params.onToken,
+          params.signal
+        );
+      }
+
       const localToolReply = await emitLocalToolLifecycle(params);
       if (localToolReply) return localToolReply;
       const fallbackText = buildNiexFallbackMarkdown(params.message, params.userHandle);
@@ -228,41 +338,61 @@ export async function streamNiexAIPrompt(
               doneReceived = true;
               break;
             }
+            let parsed: {
+              token?: string;
+              toolPart?: NiexToolPart;
+              error?: string;
+              code?: string;
+            };
             try {
-              const parsed = JSON.parse(payload) as {
+              parsed = JSON.parse(payload) as {
                 token?: string;
                 toolPart?: NiexToolPart;
+                error?: string;
+                code?: string;
               };
-              if (parsed.toolPart && params.onToolPart) {
-                sawToolPart = true;
-                if (
-                  parsed.toolPart.toolName === "queryWorkspaceOverviewTool" &&
-                  parsed.toolPart.state === "output-available" &&
-                  parsed.toolPart.input &&
-                  params.toolContext
-                ) {
-                  const syncedOutput = await queryWorkspaceOverviewTool.execute(
-                    parsed.toolPart.input,
-                    params.toolContext
-                  );
-                  params.onToolPart({
-                    ...parsed.toolPart,
-                    output: syncedOutput,
-                  });
-                } else {
-                  params.onToolPart(parsed.toolPart);
-                }
-              }
-              if (typeof parsed.token === "string" && parsed.token.length > 0) {
-                accumulated += parsed.token;
-                params.onToken(parsed.token);
-              }
             } catch {
-              // Ignore malformed partial SSE frames
+              continue;
+            }
+
+            if (typeof parsed.error === "string" && parsed.error.trim()) {
+              throw new NiexAIStreamError(parsed.error, {
+                partialReply: accumulated,
+                code: parsed.code ?? "STREAM_ERROR",
+              });
+            }
+
+            if (parsed.toolPart && params.onToolPart) {
+              sawToolPart = true;
+              if (
+                parsed.toolPart.toolName === "queryWorkspaceOverviewTool" &&
+                parsed.toolPart.state === "output-available" &&
+                parsed.toolPart.input &&
+                params.toolContext
+              ) {
+                const syncedOutput = await queryWorkspaceOverviewTool.execute(
+                  parsed.toolPart.input,
+                  params.toolContext
+                );
+                params.onToolPart({
+                  ...parsed.toolPart,
+                  output: syncedOutput,
+                });
+              } else {
+                params.onToolPart(parsed.toolPart);
+              }
+            }
+
+            if (typeof parsed.token === "string" && parsed.token.length > 0) {
+              accumulated += parsed.token;
+              params.onToken(parsed.token);
             }
           }
         }
       } catch (err: unknown) {
+        if (err instanceof NiexAIStreamError) {
+          throw err;
+        }
         if (
           (err instanceof DOMException && err.name === "AbortError") ||
           (err instanceof Error && err.name === "AbortError")
@@ -274,6 +404,15 @@ export async function streamNiexAIPrompt(
             aborted: true,
           };
         }
+        throw new NiexAIStreamError(
+          err instanceof Error
+            ? err.message
+            : "Connection interrupted while streaming response.",
+          {
+            partialReply: accumulated,
+            code: "MID_STREAM_DROP",
+          }
+        );
       }
 
       if (accumulated.length > 0 || sawToolPart) {
@@ -296,7 +435,14 @@ export async function streamNiexAIPrompt(
         reply?: string;
         model?: string;
         demoMode?: boolean;
+        error?: string;
       };
+      if (parsedJson.error) {
+        throw new NiexAIStreamError(parsedJson.error, {
+          partialReply: "",
+          code: "STREAM_ERROR",
+        });
+      }
       if (parsedJson.reply) {
         params.onToken(parsedJson.reply);
         return {
@@ -306,8 +452,19 @@ export async function streamNiexAIPrompt(
           aborted: false,
         };
       }
-    } catch {
+    } catch (err: unknown) {
+      if (err instanceof NiexAIStreamError) {
+        throw err;
+      }
       // Non-JSON response falls through to local tool/context fallback
+    }
+
+    if (params.simulateFailure) {
+      return runSimulatedClientFailure(
+        params.simulateFailure,
+        params.onToken,
+        params.signal
+      );
     }
 
     const localToolReply = await emitLocalToolLifecycle(params);
@@ -316,6 +473,9 @@ export async function streamNiexAIPrompt(
     const fallbackText = buildNiexFallbackMarkdown(params.message, params.userHandle);
     return emitFallbackTokens(fallbackText, params.onToken, params.signal);
   } catch (err: unknown) {
+    if (err instanceof NiexAIStreamError) {
+      throw err;
+    }
     if (
       (err instanceof DOMException && err.name === "AbortError") ||
       (err instanceof Error && err.name === "AbortError") ||
@@ -327,6 +487,13 @@ export async function streamNiexAIPrompt(
         demoMode: false,
         aborted: true,
       };
+    }
+    if (params.simulateFailure) {
+      return runSimulatedClientFailure(
+        params.simulateFailure,
+        params.onToken,
+        params.signal
+      );
     }
     const localToolReply = await emitLocalToolLifecycle(params);
     if (localToolReply) return localToolReply;

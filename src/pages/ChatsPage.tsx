@@ -150,7 +150,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-6">
-          {filteredThreads.length > 0 && (
+          {filteredThreads.length > 0 ? (
             <ul aria-label="Friend conversations" className="space-y-1.5">
               {filteredThreads.map((thread) => {
                 const selected = thread.id === activeThreadId;
@@ -193,6 +193,40 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                 );
               })}
             </ul>
+          ) : (
+            <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-center dark:border-[#262626] dark:bg-[#121212]">
+              <p className="text-xs font-semibold text-neutral-950 dark:text-white">
+                {searchQuery || unreadOnly
+                  ? "No matching conversations"
+                  : "Your next conversation starts here"}
+              </p>
+              <p className="mt-1 text-[11px] text-neutral-500">
+                {searchQuery || unreadOnly
+                  ? "Try clearing your search or unread filter."
+                  : "Search @username below to message someone."}
+              </p>
+              <div className="mt-3 flex justify-center gap-2">
+                {(searchQuery || unreadOnly) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setUnreadOnly(false);
+                    }}
+                    className="rounded-full bg-neutral-950 px-3.5 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-black"
+                  >
+                    Clear filters
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFindPeopleOpen(true)}
+                  className="rounded-full border border-neutral-200 px-3.5 py-1.5 text-xs font-semibold text-neutral-950 hover:bg-neutral-100 dark:border-[#262626] dark:text-white dark:hover:bg-[#191919]"
+                >
+                  Find people
+                </button>
+              </div>
+            </div>
           )}
 
           <div className="border-t border-neutral-200 pt-4 dark:border-[#262626]">
@@ -376,7 +410,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
             <form
               onSubmit={handleSend}
-              className="flex items-center gap-2 border-t border-neutral-200 px-5 py-3 dark:border-[#262626]"
+              className="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-[#262626] sm:px-5 sm:pb-3"
             >
               <input
                 type="text"
