@@ -14,6 +14,7 @@ import { HealthPage } from "./pages/HealthPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MeetingsPage } from "./pages/MeetingsPage";
 import { MomentsPage } from "./pages/MomentsPage";
+import { MotionLabPage } from "./pages/MotionLabPage";
 import { NiexAIPage } from "./pages/NiexAIPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { PremiumPage } from "./pages/PremiumPage";
@@ -42,7 +43,8 @@ function NiexcordShell() {
             {s.route === "/moments" && <MomentsPage user={s.activeUser} moments={s.moments} stories={s.stories} trending={TRENDING_TOPICS} topics={TOPIC_FILTERS} suggestedUsers={s.suggestedUsers} onCreateMoment={s.createMoment} onToggleLike={s.toggleMomentLike} onToggleRepost={s.toggleMomentRepost} onToggleBookmark={s.toggleMomentBookmark} onAddReply={s.addMomentReply} onToggleFollow={s.toggleFollow} onAddStory={s.addStory} onReportPost={(post, reason) => s.reportContent({ sourceType: "Moment", targetId: post.id, excerpt: post.content, authorTag: post.authorTag, reason })} />}
             {s.route === "/workspace" && <WorkspacePage tasks={s.tasks} notes={s.notes} events={s.events} onAddTask={s.addTask} onToggleTask={s.toggleTask} onDeleteTask={s.deleteTask} onAddNote={s.addNote} onAddEvent={s.addEvent} onOpenNiexAI={() => s.navigate("/niex-ai")} onOpenRadio={() => s.navigate("/docks")} />}
             {s.route === "/meetings" && <MeetingsPage meetings={s.meetings} onCreateMeeting={s.createMeeting} onScheduleMeeting={s.scheduleMeeting} />}
-            {s.route === "/niex-ai" && <NiexAIPage user={s.activeUser} authToken={session?.token} theme={s.theme} sessions={s.aiSessions} reminders={s.aiReminders} tasks={s.tasks} events={s.events} docks={s.docks} onUpdateSessions={s.setAiSessions} onAddReminder={s.addAiReminder} onToggleReminder={s.toggleAiReminder} onAddTask={s.addTask} onOpenWorkspace={() => s.navigate("/workspace")} onBackToChats={() => s.navigate("/chats")} />}
+            {s.route === "/niex-ai" && <NiexAIPage user={s.activeUser} authToken={session?.token} theme={s.theme} sessions={s.aiSessions} reminders={s.aiReminders} tasks={s.tasks} events={s.events} docks={s.docks} onUpdateSessions={s.setAiSessions} onAddReminder={s.addAiReminder} onToggleReminder={s.toggleAiReminder} onAddTask={s.addTask} onOpenWorkspace={() => s.navigate("/workspace")} onBackToChats={() => s.navigate("/chats")} onOpenMotionLab={() => s.navigate("/motion-lab")} />}
+            {s.route === "/motion-lab" && <MotionLabPage onBackToNiexAI={() => s.navigate("/niex-ai")} />}
             {s.route === "/drive" && <DrivePage files={s.driveFiles} onUploadFiles={s.uploadDriveFiles} onToggleStar={s.toggleDriveStar} onDeleteFile={s.deleteDriveFile} onUpgradeStorage={() => s.navigate("/premium")} />}
             {s.route === "/premium" && <PremiumPage tiers={PRICING_TIERS} onClose={() => s.navigate("/chats")} />}
             {s.route === "/notifications" && <NotificationsPage notifications={s.notifications} onMarkAllRead={s.markNotificationsRead} onFriendRequestAction={s.handleFriendRequestAction} onNavigate={s.navigate} />}

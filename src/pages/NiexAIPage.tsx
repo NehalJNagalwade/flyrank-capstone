@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Search,
   Shield,
+  Sparkles,
   Square,
   SquarePen,
   Trash2,
@@ -42,6 +43,10 @@ import type {
   WorkspaceTask,
 } from "../types/niexcord";
 import { NiexAIEmblem } from "../components/NiexLogo";
+import {
+  StatefulActionButton,
+  type ActionButtonState,
+} from "../components/StatefulActionButton";
 import { StreamingMarkdown } from "../components/StreamingMarkdown";
 import { ToolCallCard } from "../components/ToolCallCard";
 
@@ -60,6 +65,7 @@ interface NiexAIPageProps {
   onAddTask: (title: string, workspace: "Personal" | "Team") => void;
   onOpenWorkspace: () => void;
   onBackToChats: () => void;
+  onOpenMotionLab?: () => void;
 }
 
 type ContextPanelTab = "tasks" | "privacy" | "reminders" | "memory";
@@ -95,6 +101,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   onAddTask,
   onOpenWorkspace,
   onBackToChats,
+  onOpenMotionLab,
 }) => {
   const [activeSessionId, setActiveSessionId] = useState<string>(sessions[0]?.id ?? "");
   const [promptInput, setPromptInput] = useState("");
@@ -107,11 +114,13 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
+  const [sendButtonState, setSendButtonState] = useState<ActionButtonState>("idle");
   const [reminderInput, setReminderInput] = useState("");
   const [isPinnedToBottom, setIsPinnedToBottom] = useState(true);
   const [undoDelete, setUndoDelete] = useState<UndoDeleteState | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const sendResetTimerRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const sessionsRef = useRef<NiexAIChatSession[]>(sessions);
   sessionsRef.current = sessions;
@@ -145,8 +154,21 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
+      if (sendResetTimerRef.current !== null) {
+        window.clearTimeout(sendResetTimerRef.current);
+      }
     };
   }, []);
+
+  const scheduleSendButtonReset = (delayMs: number) => {
+    if (sendResetTimerRef.current !== null) {
+      window.clearTimeout(sendResetTimerRef.current);
+    }
+    sendResetTimerRef.current = window.setTimeout(() => {
+      setSendButtonState("idle");
+      sendResetTimerRef.current = null;
+    }, delayMs);
+  };
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
@@ -247,6 +269,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     setIsStreaming(false);
     setStreamingMessageId(null);
     setRetryingMessageId(null);
+    setSendButtonState("idle");
   };
 
   const patchMessageToolPart = (
@@ -334,6 +357,12 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
       );
       sessionsRef.current = finalizedSessions;
       onUpdateSessions(finalizedSessions);
+      if (result.aborted) {
+        setSendButtonState("idle");
+      } else {
+        setSendButtonState("success");
+        scheduleSendButtonReset(1400);
+      }
     } catch (err: unknown) {
       const streamError = err instanceof NiexAIStreamError ? err : null;
       const preservedContent = accumulated || streamError?.partialReply || "";
@@ -365,6 +394,8 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
       );
       sessionsRef.current = erroredSessions;
       onUpdateSessions(erroredSessions);
+      setSendButtonState("error");
+      scheduleSendButtonReset(1800);
     } finally {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null;
@@ -424,9 +455,14 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
     sessionsRef.current = initialUpdated;
     onUpdateSessions(initialUpdated);
 
+    if (sendResetTimerRef.current !== null) {
+      window.clearTimeout(sendResetTimerRef.current);
+      sendResetTimerRef.current = null;
+    }
     setPromptInput("");
     setIsPinnedToBottom(true);
     setIsStreaming(true);
+    setSendButtonState("loading");
     setStreamingMessageId(assistantMsgId);
 
     await runStreamIntoAssistantMessage({
@@ -777,6 +813,17 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenMotionLab && (
+              <button
+                type="button"
+                onClick={onOpenMotionLab}
+                aria-label="Open Motion Lab"
+                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] dark:hover:text-white"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Motion Lab</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleNewChat}
@@ -1121,13 +1168,18 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                 <span>Stop</span>
               </button>
             ) : (
-              <button
+              <StatefulActionButton
                 type="submit"
-                aria-label="Send message to Niex AI"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-950 text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
-              >
-                <ArrowUp className="h-4 w-4" aria-hidden="true" />
-              </button>
+                variant="compact"
+                state={sendButtonState}
+                idleLabel="Send"
+                loadingLabel="Sending..."
+                successLabel="Sent"
+                errorLabel="Failed"
+                ariaLabel="Send message to Niex AI"
+                idleIcon={<ArrowUp className="h-4 w-4" aria-hidden="true" />}
+                className="shrink-0"
+              />
             )}
           </form>
           <p className="mt-2 text-center text-[11px] text-neutral-500">

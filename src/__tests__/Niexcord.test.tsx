@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { PlaygroundDemo } from "../../playground/PlaygroundDemo";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { StatefulActionButton } from "../components/StatefulActionButton";
 import { StreamingMarkdown } from "../components/StreamingMarkdown";
 import { ToolCallCard } from "../components/ToolCallCard";
 import App from "../App";
@@ -358,7 +359,7 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
     fireEvent.change(screen.getByLabelText("Share a moment"), {
       target: { value: "Persisted across browser reload." },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    fireEvent.click(screen.getByRole("button", { name: "Post Moment" }));
     expect(screen.getByText("Persisted across browser reload.")).toBeInTheDocument();
 
     fireEvent.click(
@@ -1010,7 +1011,206 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
     expect(screen.getByText("Recovered child view")).toBeInTheDocument();
     consoleErrorSpy.mockRestore();
   });
+
+  it("renders StatefulActionButton across all 6 states with spam-click locking", () => {
+    const onClick = jest.fn();
+    const onBlockedClick = jest.fn();
+
+    const { rerender } = render(
+      <StatefulActionButton
+        state="idle"
+        idleLabel="Publish"
+        loadingLabel="Publishing..."
+        successLabel="Published"
+        errorLabel="Error"
+        onClick={onClick}
+        onBlockedClick={onBlockedClick}
+      />
+    );
+
+    const btn = screen.getByRole("button", { name: "Publish" });
+    expect(btn).toHaveAttribute("data-state", "idle");
+
+    fireEvent.mouseEnter(btn);
+    expect(btn).toHaveAttribute("data-state", "hover");
+
+    fireEvent.click(btn);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <StatefulActionButton
+        state="loading"
+        idleLabel="Publish"
+        loadingLabel="Publishing..."
+        successLabel="Published"
+        errorLabel="Error"
+        onClick={onClick}
+        onBlockedClick={onBlockedClick}
+      />
+    );
+    const loadingBtn = screen.getByRole("button", { name: "Publishing..." });
+    expect(loadingBtn).toHaveAttribute("data-state", "loading");
+    expect(loadingBtn).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(loadingBtn);
+    fireEvent.click(loadingBtn);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onBlockedClick).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <StatefulActionButton
+        state="success"
+        idleLabel="Publish"
+        loadingLabel="Publishing..."
+        successLabel="Published"
+        errorLabel="Error"
+      />
+    );
+    expect(screen.getByRole("button", { name: "Published" })).toHaveAttribute(
+      "data-state",
+      "success"
+    );
+
+    rerender(
+      <StatefulActionButton
+        state="error"
+        idleLabel="Publish"
+        loadingLabel="Publishing..."
+        successLabel="Published"
+        errorLabel="Error"
+      />
+    );
+    expect(screen.getByRole("button", { name: "Error" })).toHaveAttribute(
+      "data-state",
+      "error"
+    );
+
+    rerender(
+      <StatefulActionButton
+        state="idle"
+        disabled
+        idleLabel="Publish"
+        loadingLabel="Publishing..."
+        successLabel="Published"
+        errorLabel="Error"
+      />
+    );
+    const disabledBtn = screen.getByRole("button", { name: "Publish" });
+    expect(disabledBtn).toBeDisabled();
+    expect(disabledBtn).toHaveAttribute("data-state", "disabled");
+  });
+
+  it("navigates to /motion-lab from Niex AI, verifies on-demand triggers & spam-click simulation, and reflects Send success state", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Navigate to Niex AI" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Niex AI" }));
+    fireEvent.change(screen.getByLabelText("Message Niex AI"), {
+      target: { value: "Verify button state choreography" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message to Niex AI" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Send message to Niex AI" })
+      ).toHaveAttribute("data-state", "success");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Motion Lab" }));
+    expect(
+      screen.getByRole("heading", { name: /Motion Lab — Buttons with a Brain/i })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Disabled" }));
+    expect(screen.getByTestId("motion-lab-active-state")).toHaveTextContent("disabled");
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Disabled" }));
+    expect(screen.getByTestId("motion-lab-active-state")).toHaveTextContent("idle");
+
+    fireEvent.click(screen.getByRole("button", { name: "Trigger Success Flow" }));
+    expect(screen.getByTestId("motion-lab-active-state")).toHaveTextContent("loading");
+    await waitFor(() => {
+      expect(screen.getByTestId("motion-lab-active-state")).toHaveTextContent("success");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Trigger Error Flow" }));
+    expect(screen.getByTestId("motion-lab-active-state")).toHaveTextContent("loading");
+    await waitFor(() => {
+      expect(screen.getByTestId("motion-lab-active-state")).toHaveTextContent("error");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Simulate Spam-Click" }));
+    expect(screen.getByTestId("motion-lab-blocked-clicks")).toHaveTextContent("4");
+  });
+
+  it("wires StatefulActionButton, overflow guards, and tactile Like/Bookmark micro-interactions in ChatsPage and MomentsPage", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    });
+
+    // 1. ChatsPage: StatefulActionButton idle -> loading -> success and overflow-safe wrapping
+    const dmInput = screen.getByLabelText("Direct message input");
+    expect(dmInput.className).toContain("min-w-0");
+
+    const longWord = "supercalifragilisticexpialidocious-overflow-check-token-2026";
+    fireEvent.change(dmInput, { target: { value: longWord } });
+    const sendDmBtn = screen.getByRole("button", { name: "Send direct message" });
+    fireEvent.click(sendDmBtn);
+
+    expect(sendDmBtn).toHaveAttribute("data-state", "loading");
+    expect(sendDmBtn).toHaveAttribute("aria-busy", "true");
+
+    await waitFor(() => {
+      expect(sendDmBtn).toHaveAttribute("data-state", "success");
+    });
+
+    const bubbles = screen.getAllByText(longWord);
+    const messageBubble = bubbles.find((el) => el.closest("div.rounded-xl"));
+    expect(messageBubble?.closest("div.rounded-xl")?.className).toContain(
+      "[overflow-wrap:anywhere]"
+    );
+
+    // 2. MomentsPage: Post Moment StatefulActionButton + tactile Like & Bookmark transitions
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Moments" }));
+    const momentInput = screen.getByLabelText("Share a moment");
+    expect(momentInput.className).toContain("min-w-0");
+
+    fireEvent.change(momentInput, {
+      target: { value: "Micro-interaction polish shipped to Moments." },
+    });
+    const postMomentBtn = screen.getByRole("button", { name: "Post Moment" });
+    fireEvent.click(postMomentBtn);
+
+    expect(postMomentBtn).toHaveAttribute("data-state", "loading");
+    await waitFor(() => {
+      expect(postMomentBtn).toHaveAttribute("data-state", "success");
+    });
+    expect(
+      screen.getByText("Micro-interaction polish shipped to Moments.")
+    ).toBeInTheDocument();
+
+    const likeButtons = screen.getAllByRole("button", { name: /^Like \(/i });
+    const firstLikeBtn = likeButtons[0];
+    expect(firstLikeBtn.className).toContain("niex-btn-choreo");
+    expect(firstLikeBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(firstLikeBtn);
+    expect(firstLikeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(firstLikeBtn.querySelector("svg")?.getAttribute("class")).toContain(
+      "scale-110"
+    );
+
+    const bookmarkButtons = screen.getAllByRole("button", { name: "Bookmark moment" });
+    const firstBookmarkBtn = bookmarkButtons[0];
+    expect(firstBookmarkBtn.className).toContain("niex-btn-choreo");
+    expect(firstBookmarkBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(firstBookmarkBtn);
+    expect(firstBookmarkBtn).toHaveAttribute("aria-pressed", "true");
+    expect(firstBookmarkBtn.querySelector("svg")?.getAttribute("class")).toContain(
+      "scale-110"
+    );
+  });
 });
-
-
 

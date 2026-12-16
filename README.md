@@ -199,3 +199,10 @@ z.object({
 ```
 - **Confirmation Gate**: Renders inline `"Confirm & Add Task"` and `"Cancel"` buttons inside `ToolCallCard.tsx` before calling `onAddTask` on `Workspace` state.
 
+---
+
+## Motion & State Micro-interactions (FE-AA1)
+
+- **Choreographed Component**: `src/components/StatefulActionButton.tsx` implements 6 interruptible states (`idle`, `hover`, `loading`, `success`, `error`, `disabled`) using CSS grid-stacked layers and compositor-only `transform` and `opacity` properties (`160ms cubic-bezier(0.22, 1, 0.36, 1)` press/hover, `220ms ease-out` label-to-spinner crossfade, `240ms` checkmark/error morph).
+- **Reduced Motion**: Honors `@media (prefers-reduced-motion: reduce)` (`src/index.css`) by removing spatial transforms while preserving instant `90ms` opacity/color feedback.
+- **Interactive Motion Lab (`/motion-lab`)**: Linked subtly in the Niex AI top bar (`src/pages/MotionLabPage.tsx`), providing on-demand triggers for **Trigger Success Flow**, **Trigger Error Flow**, **Toggle Disabled**, and **Simulate Spam-Click**, alongside a timing/easing rationale table.

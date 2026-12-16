@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import type { ChatThread, DirectoryPerson, UserProfile } from "../types/niexcord";
 import { NiexLogo } from "../components/NiexLogo";
+import {
+  StatefulActionButton,
+  type ActionButtonState,
+} from "../components/StatefulActionButton";
 
 interface ChatsPageProps {
   user: UserProfile;
@@ -47,6 +51,16 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
   const [peopleSearch, setPeopleSearch] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [sendState, setSendState] = useState<ActionButtonState>("idle");
+  const sendTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of sendTimersRef.current) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
 
   const filteredThreads = threads.filter((thread) => {
     const matchesQuery =
@@ -89,9 +103,24 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
   const handleSend = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!activeThread || !messageInput.trim()) return;
+    if (!activeThread || !messageInput.trim() || sendState === "loading") return;
+    for (const id of sendTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    sendTimersRef.current = [];
+
     onSendMessage(activeThread.id, messageInput.trim());
     setMessageInput("");
+    setSendState("loading");
+
+    const successTimer = window.setTimeout(() => {
+      setSendState("success");
+      const resetTimer = window.setTimeout(() => {
+        setSendState("idle");
+      }, 1100);
+      sendTimersRef.current.push(resetTimer);
+    }, 180);
+    sendTimersRef.current.push(successTimer);
   };
 
   return (
@@ -119,8 +148,8 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 px-4 pb-3">
-          <div className="relative flex-1">
+        <div className="flex min-w-0 items-center gap-2 px-4 pb-3">
+          <div className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
               aria-hidden="true"
@@ -131,7 +160,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search"
               aria-label="Search chats"
-              className="w-full rounded-lg border border-neutral-200 bg-neutral-100 py-1.5 pr-3 pl-8 text-sm text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-950 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white dark:focus:border-white"
+              className="w-full min-w-0 rounded-lg border border-neutral-200 bg-neutral-100 py-1.5 pr-3 pl-8 text-sm text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-950 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white dark:focus:border-white"
             />
           </div>
           <button
@@ -301,11 +330,11 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
         aria-label="Active conversation or welcome splash"
         className={`${
           mobileThreadOpen ? "flex" : "hidden lg:flex"
-        } min-h-0 min-w-0 flex-col bg-white dark:bg-black`}
+        } min-h-0 min-w-0 flex-col overflow-x-hidden bg-white dark:bg-black`}
       >
         {activeThread ? (
           <>
-            <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3.5 dark:border-[#262626] md:px-5">
+            <div className="flex min-w-0 items-center justify-between gap-2 border-b border-neutral-200 px-3 py-3.5 dark:border-[#262626] sm:px-5">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
@@ -336,20 +365,22 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                   setMobileThreadOpen(false);
                 }}
                 aria-label="Close conversation"
-                className="hidden rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] lg:inline-flex"
+                className="hidden shrink-0 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] lg:inline-flex"
               >
                 Splash
               </button>
             </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+            <div className="min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-3 sm:p-5">
               {activeThread.messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`flex flex-col ${msg.isOwn ? "items-end" : "items-start"}`}
+                  className={`flex min-w-0 max-w-full flex-col ${
+                    msg.isOwn ? "items-end" : "items-start"
+                  }`}
                 >
                   <div
-                    className={`max-w-md rounded-xl px-4 py-2.5 text-sm ${
+                    className={`max-w-[85%] rounded-xl px-4 py-2.5 text-sm break-words [overflow-wrap:anywhere] sm:max-w-md ${
                       msg.isOwn
                         ? "bg-neutral-950 text-white dark:bg-white dark:text-black"
                         : "border border-neutral-200 bg-neutral-50 text-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-white"
@@ -358,7 +389,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                     {msg.content}
                   </div>
 
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <div className="mt-1.5 flex max-w-full flex-wrap items-center gap-2">
                     <span className="font-mono-tabular text-[11px] text-neutral-500">
                       {msg.timestamp}
                     </span>
@@ -369,7 +400,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                       </span>
                     )}
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       {msg.reactions.map((reaction) => (
                         <button
                           key={reaction.emoji}
@@ -378,7 +409,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                             onToggleReaction(activeThread.id, msg.id, reaction.emoji)
                           }
                           aria-label={`Toggle reaction ${reaction.emoji}`}
-                          className={`rounded-full border px-1.5 py-0.5 text-[11px] ${
+                          className={`niex-btn-choreo rounded-full border px-1.5 py-0.5 text-[11px] active:scale-95 ${
                             reaction.reactedByMe
                               ? "border-neutral-950 bg-neutral-100 dark:border-white dark:bg-[#191919]"
                               : "border-neutral-200 dark:border-[#262626]"
@@ -397,7 +428,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                             onToggleReaction(activeThread.id, msg.id, emoji)
                           }
                           aria-label={`React with ${emoji}`}
-                          className="rounded px-1 text-[11px] opacity-50 transition-opacity hover:opacity-100"
+                          className="niex-btn-choreo rounded px-1 text-[11px] opacity-50 hover:opacity-100 active:scale-95"
                         >
                           {emoji}
                         </button>
@@ -410,7 +441,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
             <form
               onSubmit={handleSend}
-              className="flex shrink-0 items-center gap-2 border-t border-neutral-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-[#262626] sm:px-5 sm:pb-3"
+              className="flex min-w-0 max-w-full shrink-0 items-center gap-2 border-t border-neutral-200 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-[#262626] sm:px-5 sm:pb-3"
             >
               <input
                 type="text"
@@ -418,16 +449,20 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                 onChange={(event) => setMessageInput(event.target.value)}
                 placeholder={`Message @${activeThread.participantHandle}...`}
                 aria-label="Direct message input"
-                className="flex-1 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-950 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white dark:focus:border-white"
+                className="min-w-0 flex-1 rounded-full border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm text-neutral-950 placeholder:text-neutral-500 focus:border-neutral-950 focus:outline-none dark:border-[#262626] dark:bg-[#121212] dark:text-white dark:focus:border-white"
               />
-              <button
+              <StatefulActionButton
                 type="submit"
-                aria-label="Send direct message"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-950 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
-              >
-                <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Send</span>
-              </button>
+                variant="pill"
+                state={sendState}
+                idleLabel="Send"
+                loadingLabel="Sending..."
+                successLabel="Sent"
+                errorLabel="Failed"
+                ariaLabel="Send direct message"
+                idleIcon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
+                className="shrink-0"
+              />
             </form>
           </>
         ) : (

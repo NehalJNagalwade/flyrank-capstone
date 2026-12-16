@@ -6,6 +6,7 @@ import {
   Plus,
   Repeat2,
   Search,
+  Send,
   Share,
   X,
 } from "lucide-react";
@@ -18,6 +19,10 @@ import type {
   UserProfile,
 } from "../types/niexcord";
 import { PostDetailModal, type PostDetailTarget } from "../components/PostDetailModal";
+import {
+  StatefulActionButton,
+  type ActionButtonState,
+} from "../components/StatefulActionButton";
 
 interface MomentsPageProps {
   user: UserProfile;
@@ -62,7 +67,17 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
   const [storyDraft, setStoryDraft] = useState("");
   const [searchDrawerOpen, setSearchDrawerOpen] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [postState, setPostState] = useState<ActionButtonState>("idle");
   const composerInputRef = useRef<HTMLInputElement | null>(null);
+  const postTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of postTimersRef.current) {
+        window.clearTimeout(id);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!searchDrawerOpen) return;
@@ -120,9 +135,24 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
   const handlePostSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = composerText.trim();
-    if (!trimmed) return;
+    if (!trimmed || postState === "loading") return;
+    for (const id of postTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    postTimersRef.current = [];
+
     onCreateMoment(trimmed, selectedTopic ?? "Programming");
     setComposerText("");
+    setPostState("loading");
+
+    const successTimer = window.setTimeout(() => {
+      setPostState("success");
+      const resetTimer = window.setTimeout(() => {
+        setPostState("idle");
+      }, 1100);
+      postTimersRef.current.push(resetTimer);
+    }, 180);
+    postTimersRef.current.push(successTimer);
   };
 
   const handleStorySubmit = (event: React.FormEvent) => {
@@ -134,12 +164,12 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[1fr_320px] xl:grid-cols-[1fr_340px]">
+    <div className="grid h-full min-h-0 min-w-0 grid-cols-1 overflow-x-hidden lg:grid-cols-[1fr_320px] xl:grid-cols-[1fr_340px]">
       <section
         aria-label="Moments feed"
-        className="min-h-0 overflow-y-auto border-b border-neutral-200 bg-white px-4 py-4 dark:border-[#262626] dark:bg-black lg:border-r lg:border-b-0 xl:px-8"
+        className="min-h-0 min-w-0 overflow-x-hidden overflow-y-auto border-b border-neutral-200 bg-white px-4 py-4 dark:border-[#262626] dark:bg-black lg:border-r lg:border-b-0 xl:px-8"
       >
-        <div className="mx-auto max-w-2xl">
+        <div className="mx-auto min-w-0 max-w-2xl">
           <div className="mb-4 flex items-center justify-between">
             <h1 className="font-display text-lg font-bold text-neutral-950 dark:text-white">
               Moments
@@ -226,7 +256,7 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
 
           <form
             onSubmit={handlePostSubmit}
-            className="mb-5 flex items-center gap-3 rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 dark:border-[#262626] dark:bg-[#121212]"
+            className="mb-5 flex min-w-0 items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 sm:gap-3 sm:px-3.5 dark:border-[#262626] dark:bg-[#121212]"
           >
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-purple-600 text-xs font-semibold text-white">
               {user.initials}
@@ -238,14 +268,20 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
               onChange={(event) => setComposerText(event.target.value)}
               placeholder="Share a moment..."
               aria-label="Share a moment"
-              className="flex-1 bg-transparent text-sm text-neutral-950 placeholder:text-neutral-500 focus:outline-none dark:text-white"
+              className="min-w-0 flex-1 bg-transparent text-sm text-neutral-950 placeholder:text-neutral-500 focus:outline-none dark:text-white"
             />
-            <button
+            <StatefulActionButton
               type="submit"
-              className="rounded-full bg-neutral-950 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
-            >
-              Post
-            </button>
+              variant="pill"
+              state={postState}
+              idleLabel="Post Moment"
+              loadingLabel="Posting..."
+              successLabel="Posted"
+              errorLabel="Retry"
+              ariaLabel="Post Moment"
+              idleIcon={<Send className="h-3.5 w-3.5" aria-hidden="true" />}
+              className="shrink-0"
+            />
           </form>
 
           {selectedTopic && (
@@ -300,9 +336,9 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
               filteredMoments.map((moment) => (
               <article
                 key={moment.id}
-                className="rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]"
+                className="min-w-0 overflow-hidden rounded-xl border border-neutral-200 bg-white p-4 dark:border-[#262626] dark:bg-[#121212]"
               >
-                <div className="flex items-start gap-3">
+                <div className="flex min-w-0 items-start gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-neutral-100 text-xs font-semibold text-neutral-950 dark:border-[#262626] dark:bg-black dark:text-white">
                     {moment.authorInitials}
                   </span>
@@ -326,9 +362,9 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
                       type="button"
                       onClick={() => setSelectedMomentId(moment.id)}
                       aria-label={`Open moment by ${moment.authorName}`}
-                      className="mt-2 block w-full text-left"
+                      className="mt-2 block w-full min-w-0 text-left"
                     >
-                      <p className="text-sm leading-relaxed text-neutral-900 dark:text-neutral-100">
+                      <p className="break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-neutral-900 dark:text-neutral-100">
                         {moment.content}
                       </p>
 
@@ -347,8 +383,8 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
                       )}
                     </button>
 
-                    <div className="mt-3 flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400">
-                      <div className="flex items-center gap-5">
+                    <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+                      <div className="flex items-center gap-4 sm:gap-5">
                         <button
                           type="button"
                           onClick={() => setSelectedMomentId(moment.id)}
@@ -375,12 +411,18 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
                           onClick={() => onToggleLike(moment.id)}
                           aria-label={`Like (${moment.likesCount})`}
                           aria-pressed={Boolean(moment.liked)}
-                          className={`inline-flex items-center gap-1.5 font-mono-tabular hover:text-neutral-950 dark:hover:text-white ${
-                            moment.liked ? "font-semibold text-neutral-950 dark:text-white" : ""
+                          className={`niex-btn-choreo inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 font-mono-tabular hover:text-neutral-950 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:hover:text-white dark:focus-visible:outline-white ${
+                            moment.liked
+                              ? "font-semibold text-neutral-950 dark:text-white"
+                              : ""
                           }`}
                         >
                           <Heart
-                            className={`h-4 w-4 ${moment.liked ? "fill-current" : ""}`}
+                            className={`niex-morph-icon h-4 w-4 ${
+                              moment.liked
+                                ? "scale-110 fill-current opacity-100"
+                                : "scale-100 opacity-80"
+                            }`}
                             aria-hidden="true"
                           />
                           <span>{moment.likesCount}</span>
@@ -393,12 +435,18 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
                           onClick={() => onToggleBookmark(moment.id)}
                           aria-label="Bookmark moment"
                           aria-pressed={Boolean(moment.bookmarked)}
-                          className={`hover:text-neutral-950 dark:hover:text-white ${
-                            moment.bookmarked ? "text-neutral-950 dark:text-white" : ""
+                          className={`niex-btn-choreo rounded-full p-1 hover:text-neutral-950 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:hover:text-white dark:focus-visible:outline-white ${
+                            moment.bookmarked
+                              ? "text-neutral-950 dark:text-white"
+                              : ""
                           }`}
                         >
                           <Bookmark
-                            className={`h-4 w-4 ${moment.bookmarked ? "fill-current" : ""}`}
+                            className={`niex-morph-icon h-4 w-4 ${
+                              moment.bookmarked
+                                ? "scale-110 fill-current opacity-100"
+                                : "scale-100 opacity-80"
+                            }`}
                             aria-hidden="true"
                           />
                         </button>

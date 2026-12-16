@@ -58,6 +58,27 @@
   background: rgba(115, 115, 115, 0.55);
 }
 
+.niex-btn-choreo {
+  transition-property: transform, opacity, background-color, border-color, color;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.niex-state-layer {
+  transition-property: transform, opacity;
+  transition-duration: 220ms;
+  transition-timing-function: ease-out;
+  will-change: transform, opacity;
+}
+
+.niex-morph-icon {
+  transition-property: transform, opacity;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -65,5 +86,14 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .niex-btn-choreo,
+  .niex-state-layer,
+  .niex-morph-icon {
+    transform: none !important;
+    transition-property: opacity, background-color, border-color, color !important;
+    transition-duration: 90ms !important;
+    transition-timing-function: linear !important;
   }
 }
