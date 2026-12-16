@@ -118,6 +118,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   const [reminderInput, setReminderInput] = useState("");
   const [isPinnedToBottom, setIsPinnedToBottom] = useState(true);
   const [undoDelete, setUndoDelete] = useState<UndoDeleteState | null>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState("");
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const sendResetTimerRef = useRef<number | null>(null);
@@ -306,6 +307,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
 
     let accumulated = "";
     let sawToolPart = false;
+    setLiveAnnouncement("Niex AI is thinking.");
 
     try {
       const result = await streamNiexAIPrompt({
@@ -359,8 +361,10 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
       onUpdateSessions(finalizedSessions);
       if (result.aborted) {
         setSendButtonState("idle");
+        setLiveAnnouncement("Niex AI response stopped.");
       } else {
         setSendButtonState("success");
+        setLiveAnnouncement("Niex AI finished responding.");
         scheduleSendButtonReset(1400);
       }
     } catch (err: unknown) {
@@ -395,6 +399,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
       sessionsRef.current = erroredSessions;
       onUpdateSessions(erroredSessions);
       setSendButtonState("error");
+      setLiveAnnouncement("Niex AI response interrupted. Retry is available.");
       scheduleSendButtonReset(1800);
     } finally {
       if (abortControllerRef.current === controller) {
@@ -625,7 +630,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               type="button"
               onClick={() => setMobileHistoryOpen(false)}
               aria-label="Close conversation history"
-              className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-[#121212]"
+              className="rounded-lg p-1.5 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:text-neutral-400 dark:hover:bg-[#121212] dark:focus-visible:outline-white"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -635,7 +640,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               onClick={() => setDesktopHistoryOpen(false)}
               aria-label="Collapse conversation history"
               aria-expanded={desktopHistoryOpen}
-              className="rounded-lg p-1 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-[#121212]"
+              className="rounded-lg p-1 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:text-neutral-400 dark:hover:bg-[#121212] dark:focus-visible:outline-white"
             >
               <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -743,7 +748,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                       type="button"
                       onClick={() => handleDeleteSession(sess.id)}
                       aria-label={`Delete conversation ${sess.title}`}
-                      className="shrink-0 rounded p-1.5 text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-neutral-950 dark:hover:bg-neutral-800 dark:hover:text-white"
+                      className="shrink-0 rounded p-1.5 text-neutral-600 transition-colors hover:bg-neutral-200 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white dark:focus-visible:outline-white"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -781,6 +786,14 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
         aria-label="Niex AI chat canvas"
         className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-black"
       >
+        <div
+          aria-live="polite"
+          aria-atomic="true"
+          aria-label="Niex AI response status"
+          className="sr-only"
+        >
+          {liveAnnouncement}
+        </div>
         <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-3 dark:border-[#262626] sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             {!desktopHistoryOpen && (
@@ -789,7 +802,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
                 onClick={() => setDesktopHistoryOpen(true)}
                 aria-label="Expand conversation history"
                 aria-expanded={desktopHistoryOpen}
-                className="hidden rounded-lg border border-neutral-200 p-1.5 text-neutral-600 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] lg:inline-flex"
+                className="hidden rounded-lg border border-neutral-200 p-1.5 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] dark:focus-visible:outline-white lg:inline-flex"
               >
                 <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -799,7 +812,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               onClick={() => setMobileHistoryOpen(true)}
               aria-label="Open conversation history"
               aria-expanded={mobileHistoryOpen}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-[#262626] dark:text-neutral-200 dark:hover:bg-[#121212] lg:hidden"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-[#262626] dark:text-neutral-200 dark:hover:bg-[#121212] dark:focus-visible:outline-white lg:hidden"
             >
               <History className="h-3.5 w-3.5" aria-hidden="true" />
               <span>History</span>
@@ -902,7 +915,9 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
+          role="region"
           aria-label="Niex AI message history"
+          aria-busy={isStreaming || undefined}
           className="relative min-h-0 flex-1 overflow-y-auto px-3 py-5 sm:px-5"
         >
           {!activeSession || activeSession.messages.length === 0 ? (
@@ -1145,7 +1160,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               type="button"
               onClick={handleNewChat}
               aria-label="New Niex AI prompt"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-600 hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:focus-visible:outline-white"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -1155,14 +1170,14 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               onChange={(event) => setPromptInput(event.target.value)}
               placeholder="Message Niex AI..."
               aria-label="Message Niex AI"
-              className="min-w-0 flex-1 bg-transparent text-sm text-neutral-950 placeholder:text-neutral-500 focus:outline-none dark:text-white"
+              className="min-w-0 flex-1 bg-transparent text-sm text-neutral-950 placeholder:text-neutral-600 focus:outline-none dark:text-white dark:placeholder:text-neutral-400"
             />
             {isStreaming ? (
               <button
                 type="button"
                 onClick={handleStopStreaming}
-                aria-label="Stop generating response"
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-neutral-950 px-3 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                aria-label="Stop AI response"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-neutral-950 px-3 text-xs font-semibold text-white transition-colors hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:bg-white dark:text-black dark:hover:bg-neutral-200 dark:focus-visible:outline-white"
               >
                 <Square className="h-3 w-3 fill-current" aria-hidden="true" />
                 <span>Stop</span>

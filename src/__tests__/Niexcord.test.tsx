@@ -129,7 +129,7 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
     // Return to Chats, open Settings, verify proxy email + alias toggle, and Log out
     fireEvent.click(screen.getByRole("button", { name: "Return to Chats" }));
     fireEvent.click(screen.getByRole("button", { name: "Navigate to Settings" }));
-    expect(screen.getByText("neix@niexcord.app")).toBeInTheDocument();
+    expect(await screen.findByText("neix@niexcord.app")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/@gmail\.com/i);
 
     const proxyToggle = screen.getByRole("switch", { name: "Toggle proxy email alias" });
@@ -216,7 +216,7 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
 
     // Switch to Admin account (React state preserves reported queue across same shell session)
     fireEvent.click(screen.getByRole("button", { name: "Navigate to Settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Log out @neix" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Log out @neix" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Demo Admin" })).toBeInTheDocument();
     });
@@ -526,7 +526,7 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
 
     // 1. Thinking indicator & Stop button immediately visible before first token arrives
     expect(screen.getByText("Niex AI is thinking...")).toBeInTheDocument();
-    const stopBtn = screen.getByRole("button", { name: "Stop generating response" });
+    const stopBtn = screen.getByRole("button", { name: "Stop AI response" });
     expect(stopBtn).toBeInTheDocument();
 
     // 2. Emit first SSE chunk with partial bold delimiter and verify handoff
@@ -569,7 +569,7 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
 
     // 6. Mobile Settings master-detail Back button
     fireEvent.click(screen.getByRole("button", { name: "Navigate to Settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Appearance" }));
     const backSettingsBtn = screen.getByRole("button", { name: "Back to settings menu" });
     expect(backSettingsBtn).toBeInTheDocument();
     fireEvent.click(backSettingsBtn);
@@ -1120,7 +1120,7 @@ describe("Niexcord Security, RBAC, and Feature Integration Suite", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open Motion Lab" }));
     expect(
-      screen.getByRole("heading", { name: /Motion Lab — Buttons with a Brain/i })
+      await screen.findByRole("heading", { name: /Motion Lab — Buttons with a Brain/i })
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Toggle Disabled" }));

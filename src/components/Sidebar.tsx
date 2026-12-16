@@ -91,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => onNavigate(item.route)}
                 aria-current={active ? "page" : undefined}
                 aria-label={`Navigate to ${item.label}`}
-                className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
+                className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:focus-visible:outline-white ${
                   active
                     ? "bg-neutral-100 text-neutral-950 dark:bg-[#171717] dark:text-white"
                     : "text-neutral-600 hover:bg-neutral-100/70 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-[#121212] dark:hover:text-white"
@@ -110,7 +110,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => setMoreExpanded((prev) => !prev)}
             aria-expanded={moreExpanded}
             aria-label="Toggle more navigation options"
-            className="flex w-full items-center justify-between px-3 py-1.5 text-xs font-medium text-neutral-500 transition-colors hover:text-neutral-950 dark:text-neutral-500 dark:hover:text-neutral-200"
+            className="flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:text-neutral-400 dark:hover:text-neutral-200 dark:focus-visible:outline-white"
           >
             <span>More</span>
             {moreExpanded ? (
@@ -131,7 +131,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={() => onNavigate(item.route)}
                     aria-current={active ? "page" : undefined}
                     aria-label={`Navigate to ${item.label}`}
-                    className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
+                    className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:focus-visible:outline-white ${
                       active
                         ? "bg-neutral-100 text-neutral-950 dark:bg-[#171717] dark:text-white"
                         : "text-neutral-600 hover:bg-neutral-100/70 hover:text-neutral-950 dark:text-neutral-400 dark:hover:bg-[#121212] dark:hover:text-white"
@@ -152,7 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           type="button"
           onClick={() => onNavigate("/settings")}
           aria-label="Open account settings"
-          className="flex items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-neutral-100 dark:hover:bg-[#121212]"
+          className="flex items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:hover:bg-[#121212] dark:focus-visible:outline-white"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-purple-600 text-xs font-semibold text-white">
             {user.initials}
@@ -161,12 +161,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="block truncate text-sm font-medium text-neutral-950 dark:text-white">
               {user.role === "admin" ? "Admin" : "You"}
             </span>
-            <span className="block truncate text-xs text-neutral-500 dark:text-neutral-400">
+            <span className="block truncate text-xs text-neutral-600 dark:text-neutral-400">
               @{user.handle}
             </span>
           </span>
         </button>
-        <p className="px-2 text-[11px] text-neutral-500 dark:text-neutral-500">
+        <p className="px-2 text-[11px] text-neutral-600 dark:text-neutral-400">
           © 2026 Nehal Nagalwade
         </p>
       </div>

@@ -20,8 +20,13 @@ module.exports = {
       },
     });
 
+    const transformedCode = result.code.replace(
+      /\bimport\(([^)]+)\)/g,
+      "Promise.resolve().then(() => require($1))"
+    );
+
     return {
-      code: result.code,
+      code: transformedCode,
       map: result.map,
     };
   },

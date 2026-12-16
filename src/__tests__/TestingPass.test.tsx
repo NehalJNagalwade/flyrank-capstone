@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import App from "../App";
 import { ToolCallCard } from "../components/ToolCallCard";
 import { AuthProvider } from "../context/AuthContext";
 import { LoginPage } from "../pages/LoginPage";
@@ -135,11 +136,16 @@ describe("FE-09 Role & Label Accessibility Testing Pass", () => {
     const pendingStatus = await screen.findByRole("status");
     expect(within(pendingStatus).getByText("Niex AI is thinking...")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Stop generating response" })
+      screen.getByRole("button", { name: "Stop AI response" })
     ).toBeInTheDocument();
 
     releaseChunk();
     expect(await screen.findByText("Sprint summary ready.")).toBeInTheDocument();
+    const liveStatus = screen.getByLabelText("Niex AI response status");
+    expect(liveStatus).toHaveAttribute("aria-live", "polite");
+    await waitFor(() => {
+      expect(liveStatus).toHaveTextContent("Niex AI finished responding.");
+    });
   });
 
   it("streams progressive SSE tokens into Niex AI message history in order", async () => {
@@ -582,4 +588,40 @@ describe("FE-09 Role & Label Accessibility Testing Pass", () => {
     );
     expect(onCancelTask).toHaveBeenCalledWith("tool-task-9");
   });
+
+  // Area 4: FE-10 Semantic Landmarks, Skip Link, and Code-Split Suspense Routes
+  it("exposes Skip to main content link, semantic landmarks, and lazy-loaded Settings route", async () => {
+    window.history.pushState({}, "", "/chats");
+    global.fetch = jest.fn(async () =>
+      createJsonResponse({
+        user: {
+          id: "user-neix",
+          handle: "neix",
+          displayName: "Nehal Nagalwade",
+          email: "neix@niexcord.app",
+          role: "user",
+        },
+        token: "mock-user-token",
+      })
+    ) as jest.Mock;
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+
+    const skipLink = await screen.findByRole("link", {
+      name: "Skip to main content",
+    });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
+    expect(screen.getByRole("banner", { name: "Top application bar" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Main navigation" })
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to Settings" }));
+    expect(
+      await screen.findByRole("heading", { name: "Your account" })
+    ).toBeInTheDocument();
+  });
 });
+

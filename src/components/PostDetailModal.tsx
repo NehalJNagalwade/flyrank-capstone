@@ -115,12 +115,16 @@ export const PostDetailModal: React.FC<PostDetailModalProps> = ({
           </p>
 
           {post.imageUrl && (
-            <div className="mt-3 overflow-hidden rounded-lg border border-neutral-200 dark:border-[#262626]">
+            <div className="mt-3 aspect-[16/10] w-full overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 dark:border-[#262626] dark:bg-black">
               <img
                 src={post.imageUrl}
                 alt={post.imageAlt || "Post media"}
+                width={800}
+                height={500}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
-                className="max-h-72 w-full object-cover"
+                className="h-full w-full object-cover"
               />
             </div>
           )}

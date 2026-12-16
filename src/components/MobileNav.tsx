@@ -80,7 +80,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   type="button"
                   onClick={onCloseDrawer}
                   aria-label="Close navigation menu"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-[#121212]"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:text-neutral-300 dark:hover:bg-[#121212] dark:focus-visible:outline-white"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
@@ -97,7 +97,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                         onCloseDrawer();
                       }}
                       aria-current={active ? "page" : undefined}
-                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
+                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:focus-visible:outline-white ${
                         active
                           ? "bg-neutral-100 text-neutral-950 dark:bg-[#171717] dark:text-white"
                           : "text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-[#121212]"
@@ -122,7 +122,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   <p className="text-xs text-neutral-500">@{user.handle}</p>
                 </div>
               </div>
-              <p className="mt-2 text-[11px] text-neutral-500">© 2026 Nehal Nagalwade</p>
+              <p className="mt-2 text-[11px] text-neutral-600 dark:text-neutral-400">
+                © 2026 Nehal Nagalwade
+              </p>
             </div>
           </div>
         </div>
@@ -141,10 +143,10 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               onClick={() => onNavigate(tab.route)}
               aria-current={active ? "page" : undefined}
               aria-label={tab.label}
-              className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[11px] font-medium ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-md px-2 py-1 text-[11px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:focus-visible:outline-white ${
                 active
                   ? "text-neutral-950 dark:text-white"
-                  : "text-neutral-500 dark:text-neutral-400"
+                  : "text-neutral-600 dark:text-neutral-400"
               }`}
             >
               {tab.icon}

@@ -369,15 +369,19 @@ export const MomentsPage: React.FC<MomentsPageProps> = ({
                       </p>
 
                       {moment.imageUrl && !failedImages[moment.id] && (
-                        <div className="mt-3 overflow-hidden rounded-xl border border-neutral-200 dark:border-[#262626]">
+                        <div className="mt-3 aspect-[16/10] w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 dark:border-[#262626] dark:bg-black">
                           <img
                             src={moment.imageUrl}
                             alt={moment.imageAlt || "Moment attachment"}
+                            width={800}
+                            height={500}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={() =>
                               setFailedImages((prev) => ({ ...prev, [moment.id]: true }))
                             }
-                            className="max-h-96 w-full object-cover"
+                            className="h-full w-full object-cover"
                           />
                         </div>
                       )}
