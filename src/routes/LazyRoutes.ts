@@ -21,3 +21,6 @@ export const SettingsPage = lazy(() =>
 export const ThreeDLabPage = lazy(() =>
   import("../pages/ThreeDLabPage").then((mod) => ({ default: mod.ThreeDLabPage }))
 );
+export const ShaderHeroPage = lazy(() =>
+  import("../pages/ShaderHeroPage").then((mod) => ({ default: mod.ShaderHeroPage }))
+);

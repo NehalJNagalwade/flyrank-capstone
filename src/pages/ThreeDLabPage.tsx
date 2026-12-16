@@ -16,6 +16,7 @@ import {
 interface ThreeDLabPageProps {
   onBackToNiexAI: () => void;
   onOpenMotionLab?: () => void;
+  onOpenShaderHero?: () => void;
 }
 
 type AccentPresetId = "violet" | "cyan" | "emerald" | "amber";
@@ -107,6 +108,7 @@ function detectEnvironmentCapabilities(): {
 export const ThreeDLabPage: React.FC<ThreeDLabPageProps> = ({
   onBackToNiexAI,
   onOpenMotionLab,
+  onOpenShaderHero,
 }) => {
   const [accentId, setAccentId] = useState<AccentPresetId>("violet");
   const [wireframe, setWireframe] = useState(false);
@@ -520,6 +522,16 @@ export const ThreeDLabPage: React.FC<ThreeDLabPageProps> = ({
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Motion Lab</span>
+            </button>
+          )}
+          {onOpenShaderHero && (
+            <button
+              type="button"
+              onClick={onOpenShaderHero}
+              aria-label="Open Shader Hero"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-[#262626] dark:bg-[#121212] dark:text-neutral-200 dark:hover:bg-[#191919] dark:focus-visible:outline-white"
+            >
+              <span>Shader Hero</span>
             </button>
           )}
           <button

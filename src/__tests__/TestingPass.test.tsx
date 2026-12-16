@@ -1,6 +1,3 @@
-jest.mock('three', () => ({ Color: class { set() {} }, Scene: class {}, PerspectiveCamera: class {}, WebGLRenderer: class { setSize() {} setPixelRatio() {} render() {} dispose() {} domElement = document.createElement('canvas'); }, Mesh: class { rotation = { x: 0, y: 0, z: 0 }; }, Group: class { add() {} rotation = { x: 0, y: 0, z: 0 }; }, IcosahedronGeometry: class {}, TorusGeometry: class {}, MeshStandardMaterial: class {}, AmbientLight: class {}, DirectionalLight: class {}, PointLight: class {}, Vector2: class {}, PMREMGenerator: class { fromScene() { return { texture: {} }; } dispose() {} } }));
-jest.mock('three/addons/controls/OrbitControls.js', () => ({ OrbitControls: class { update() {} dispose() {} } }));
-jest.mock('three/addons/environments/RoomEnvironment.js', () => ({ RoomEnvironment: class {} }));
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { ToolCallCard } from "../components/ToolCallCard";
@@ -715,8 +712,66 @@ describe("FE-09 Role & Label Accessibility Testing Pass", () => {
       screen.getByRole("region", { name: "3D Artifact Configurator" })
     ).toBeInTheDocument();
   });
-});
 
+  // Area 6: FE-AA3 Lazy /hero fullscreen shader route, static fallback, and navigation CTAs
+  it("lazy-loads /hero from Niex AI, displays accessible hero copy and static fallback, and routes to Chats or Niex AI", async () => {
+    window.history.pushState({}, "", "/chats");
+    global.fetch = jest.fn(async () =>
+      createJsonResponse({
+        user: {
+          id: "user-neix",
+          handle: "neix",
+          displayName: "Nehal Nagalwade",
+          email: "neix@niexcord.app",
+          role: "user",
+        },
+        token: "mock-user-token",
+      })
+    ) as jest.Mock;
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Demo User" }));
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Navigate to Niex AI" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shader Hero" })
+    );
+
+    const heroRegion = await screen.findByRole("region", {
+      name: "Niexcord Signature Shader Hero",
+    });
+    expect(
+      within(heroRegion).getByRole("heading", { name: "Niexcord" })
+    ).toBeInTheDocument();
+    expect(
+      within(heroRegion).getByText("An element of connection.")
+    ).toBeInTheDocument();
+    expect(
+      within(heroRegion).getByRole("img", {
+        name: "Static OLED Aurora hero backdrop",
+      })
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(heroRegion).getByRole("button", { name: "Try Niex AI" })
+    );
+    expect(
+      await screen.findByLabelText("Message Niex AI")
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open Shader Hero" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Enter Chats" })
+    );
+    expect(
+      await screen.findByLabelText("Search chats")
+    ).toBeInTheDocument();
+  });
+});
 
 
 

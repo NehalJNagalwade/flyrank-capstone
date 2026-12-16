@@ -24,6 +24,7 @@ const ROUTE_LABELS: Record<RoutePath, string> = {
   "/niex-ai": "Niex AI",
   "/motion-lab": "Motion Lab",
   "/3d-lab": "3D Lab",
+  "/hero": "Signature Hero",
   "/drive": "Drive",
   "/premium": "Premium",
   "/notifications": "Notifications",

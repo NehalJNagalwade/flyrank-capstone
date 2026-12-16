@@ -68,6 +68,7 @@ interface NiexAIPageProps {
   onBackToChats: () => void;
   onOpenMotionLab?: () => void;
   onOpen3DLab?: () => void;
+  onOpenShaderHero?: () => void;
 }
 
 type ContextPanelTab = "tasks" | "privacy" | "reminders" | "memory";
@@ -105,6 +106,7 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
   onBackToChats,
   onOpenMotionLab,
   onOpen3DLab,
+  onOpenShaderHero,
 }) => {
   const [activeSessionId, setActiveSessionId] = useState<string>(sessions[0]?.id ?? "");
   const [promptInput, setPromptInput] = useState("");
@@ -849,6 +851,17 @@ export const NiexAIPage: React.FC<NiexAIPageProps> = ({
               >
                 <Box className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">3D Lab</span>
+              </button>
+            )}
+            {onOpenShaderHero && (
+              <button
+                type="button"
+                onClick={onOpenShaderHero}
+                aria-label="Open Shader Hero"
+                className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:border-[#262626] dark:text-neutral-300 dark:hover:bg-[#121212] dark:hover:text-white dark:focus-visible:outline-white"
+              >
+                <span className="hidden sm:inline">Shader Hero</span>
+                <span className="sm:hidden">Hero</span>
               </button>
             )}
             <button

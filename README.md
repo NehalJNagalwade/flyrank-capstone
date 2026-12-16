@@ -217,3 +217,14 @@ z.object({
 - **Zero Impact on Core Routes**: Both `ThreeDLabPage` and `three` (`three-vendor` manual chunk) are isolated via `React.lazy()` + `<Suspense>` on `/3d-lab`, and all geometry/materials are synthesized procedurally (zero `.glb` or HDRI network fetches), so `/chats` loads zero 3D bytes and retains its 97 Lighthouse mobile performance score.
 - **Future Enhancements**: Add an optional client-side GLTF/DRACO drag-and-drop model inspector and custom equirectangular `.hdr` environment map uploader without adding weight to the primary chat bundle.
 
+---
+
+## Fullscreen Shader Hero (FE-AA3)
+
+- **Shader Mental Model (`src/pages/ShaderHeroPage.tsx`)**: The `/hero` route runs a zero-dependency WebGL fragment shader over a fullscreen quad, painting an **OLED Aurora / Neural Flow** field using deep obsidian (`#050508`), electric indigo (`#4f46e5`), cyan (`#06b6d4`), subtle violet (`#9333ea`), and a fine film-grain dithering pass:
+  - **`uv` (`u_resolution`)**: Normalizes `gl_FragCoord.xy` into centered, aspect-ratio-corrected coordinates so aurora waves never stretch across desktop or mobile viewports.
+  - **`u_time`**: Drives smooth trigonometric + value-noise phase drift for calm, continuous fluid motion.
+  - **`u_mouse`**: Tracks eased normalized pointer/touch coordinates so nearby neural filaments gently warp and brighten toward the cursor.
+- **Performance & Accessibility Safeguards**: Caps `devicePixelRatio` at `2`, pauses `requestAnimationFrame` automatically when `document.hidden` is true (`visibilitychange`), swaps cleanly to a matching static CSS radial-gradient backdrop under `prefers-reduced-motion: reduce` or missing WebGL, and isolates the page via `React.lazy()` so `/chats` pays zero initial bundle cost.
+
+
