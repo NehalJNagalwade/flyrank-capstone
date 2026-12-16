@@ -1,3 +1,6 @@
+jest.mock('three', () => ({ Color: class { set() {} }, Scene: class {}, PerspectiveCamera: class {}, WebGLRenderer: class { setSize() {} setPixelRatio() {} render() {} dispose() {} domElement = document.createElement('canvas'); }, Mesh: class { rotation = { x: 0, y: 0, z: 0 }; }, Group: class { add() {} rotation = { x: 0, y: 0, z: 0 }; }, IcosahedronGeometry: class {}, TorusGeometry: class {}, MeshStandardMaterial: class {}, AmbientLight: class {}, DirectionalLight: class {}, PointLight: class {}, Vector2: class {}, PMREMGenerator: class { fromScene() { return { texture: {} }; } dispose() {} } }));
+jest.mock('three/addons/controls/OrbitControls.js', () => ({ OrbitControls: class { update() {} dispose() {} } }));
+jest.mock('three/addons/environments/RoomEnvironment.js', () => ({ RoomEnvironment: class {} }));
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import App from "../App";
 import { ToolCallCard } from "../components/ToolCallCard";
@@ -772,6 +775,7 @@ describe("FE-09 Role & Label Accessibility Testing Pass", () => {
     ).toBeInTheDocument();
   });
 });
+
 
 
 
