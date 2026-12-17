@@ -1,55 +1,76 @@
 # Niexcord
 
 **An element of connection.**  
-Production-ready social, community, and workspace web application built with React 19, TypeScript, Express, Tailwind CSS v4, and optional Supabase & Gemini integrations.
+Production-ready social, community, and productivity workspace built with React 19, TypeScript, Express, Vercel Serverless Functions, Tailwind CSS v4, WebGL/Three.js, and optional Supabase & Google Gemini integrations.
+
+**Live Production App:** [https://niexcord.vercel.app](https://niexcord.vercel.app)
 
 © 2026 Nehal Nagalwade
+
+---
+
+## Interactive Routes Overview
+
+| Route | Purpose | Access / Code-Splitting |
+| --- | --- | --- |
+| `/chats` | Encrypted-style direct chats, reactions, attachments, and people directory | Authenticated · Eager primary route |
+| `/niex-ai` | Multi-thread SSE streaming AI workspace with typed Zod tool cards & error recovery | Authenticated · Eager primary route |
+| `/workspace` | Today task checklist, Notes scratchpad, December 2026 Calendar, and Focus links | Authenticated · Eager primary route |
+| `/motion-lab` | Choreographed 6-state `StatefulActionButton` sandbox (`prefers-reduced-motion` aware) | Authenticated · `React.lazy()` |
+| `/3d-lab` | Interactive Three.js "Niexcord Core Artifact" scene with orbit controls & static fallback | Authenticated · `React.lazy()` |
+| `/hero` | Fullscreen zero-dependency GLSL Aurora shader showcase with `u_time` / `u_mouse` warp | Authenticated · `React.lazy()` |
+| `/admin` | Moderation queue, user role/status controls, and privileged telemetry | Admin (`admin`) only (`403` for `user`) · `React.lazy()` |
+| `/health` | Unlisted deployment readiness and service status screen | Public direct URL (`GET /api/health`) |
+
+> Additional community & utility views include `/docks` (Proxy Channels + Deep Work Radio), `/moments` (social feed & stories), `/meetings`, `/drive`, `/premium`, `/notifications`, `/settings`, and `/login`.
 
 ---
 
 ## System Architecture
 
 ```text
-+-----------------------------------------------------------------------+
-| Browser Client (React 19 + TypeScript + Tailwind CSS v4)              |
-|                                                                       |
-|  - AuthContext (In-memory Bearer session, User & Admin portals)       |
-|  - Theme Engine (Pure OLED #000000 Dark / High-Contrast #FFFFFF Light)|
-|  - Screens: /login, /chats, /docks, /moments, /workspace, /meetings,  |
-|             /niex-ai, /notifications, /drive, /premium, /settings,    |
-|             /admin (Admin-only), /health (Unlisted diagnostics)       |
-+-----------------------------------+-----------------------------------+
-                                    |
-                          HTTPS / Same-Origin API
-                                    |
-+-----------------------------------v-----------------------------------+
-| Express Server (server.ts, Port 3000)                                 |
-|                                                                       |
-|  - GET  /api/health          -> Unlisted telemetry & readiness JSON   |
-|  - POST /api/auth/login      -> User / Admin HMAC token issuance      |
-|  - POST /api/auth/logout     -> Server-side session revocation        |
-|  - GET  /api/admin/telemetry -> Admin-only RBAC-protected metrics     |
-|  - POST /api/niex-ai         -> Server-side @google/genai proxy       |
-|  - Static SPA serving (dist/) in production; Vite middleware in dev   |
-+-------------------+-----------------------------------+---------------+
-                    |                                   |
-                    v                                   v
-      +---------------------------+       +---------------------------+
-      | Google Gemini API         |       | Supabase Auth (Optional)  |
-      | (Server-side secret key)  |       | (Publishable client key)  |
-      +---------------------------+       +---------------------------+
++-----------------------------------------------------------------------------+
+| Browser Client (React 19 + Vite + TypeScript + Tailwind CSS v4)             |
+|                                                                             |
+|  - AuthContext: In-memory Bearer session, User & Admin portals              |
+|  - Theme Engine: Pure OLED (#000000) Dark & High-Contrast (#FFFFFF) Light   |
+|  - Code-Split Shell: Eager /chats, /niex-ai, /workspace; React.lazy() for   |
+|    /motion-lab, /3d-lab (three-vendor), /hero, /admin, /drive, /settings    |
++-------------------------------------+---------------------------------------+
+                                      |
+                        HTTPS / SSE (Same-Origin API)
+                                      |
++-------------------------------------v---------------------------------------+
+| Express Server (server.ts) / Vercel Serverless Function (api/niex-ai.ts)    |
+|                                                                             |
+|  - POST /api/niex-ai         -> SSE streaming proxy, Zod tools, 30s timeout,|
+|                                 2,000-char prompt cap & per-IP 429 guard    |
+|  - GET  /api/health          -> Unlisted telemetry & readiness JSON         |
+|  - POST /api/auth/login      -> User / Admin HMAC session token issuance    |
+|  - POST /api/auth/logout     -> Server-side session revocation              |
+|  - POST /api/auth/forgot-password -> Email validation & reset dispatch      |
+|  - GET  /api/admin/telemetry -> Admin-only RBAC-protected metrics           |
++-------------------+-------------------------------------+-------------------+
+                    |                                     |
+                    v                                     v
+      +---------------------------+         +---------------------------+
+      | Google Gemini API         |         | Supabase Auth (Optional)  |
+      | (@google/genai server SDK)|         | (Publishable client key)  |
+      +---------------------------+         +---------------------------+
 ```
 
 ---
 
-## Route & Role-Based Access Control (RBAC) Matrix
+## Performance & Testing Proof
 
-| Route | Visibility in Sidebar | Unauthenticated | Standard User (`user`) | Admin (`admin`) |
-| --- | --- | --- | --- | --- |
-| `/login` | Hidden | Allowed | Redirects/Enters App | Redirects/Enters App |
-| `/health` | **Unlisted** (direct URL only) | Allowed (JSON telemetry) | Allowed | Allowed |
-| `/chats`, `/docks`, `/moments`, `/workspace`, `/meetings`, `/niex-ai`, `/notifications`, `/drive`, `/premium`, `/settings` | Visible | Redirects to `/login` | Allowed | Allowed |
-| `/admin` | Visible **only to `admin`** | Redirects to `/login` | **403 Access Restricted** | Full Control Panel |
+- **Lighthouse Mobile Audit** ([full report in `AUDIT.md`](./AUDIT.md)):
+  - **Performance:** **75 → 97** (`+22` via `React.lazy()` route code splitting, Vite `manualChunks`, explicit `16/10` image dimensions, and `loading="lazy"`)
+  - **Accessibility:** **100** (semantic landmarks, `"Skip to main content"` link, turn-level `aria-live="polite"` announcer, `aria-label` audit, WCAG AA contrast in OLED Dark & Light modes)
+  - **Best Practices:** **100**
+  - **SEO:** **91**
+- **Automated Test Suite (`npm test`)**: **29 / 29 passing** Jest + React Testing Library tests across `src/__tests__/Niexcord.test.tsx` and `src/__tests__/TestingPass.test.tsx` (querying by accessible role and label, covering auth/RBAC, SSE pending/streaming/error/retry states, Zod tool cards, `Playground` ARIA widgets, `/3d-lab`, `/hero`, and `/api/niex-ai` 400/429 safeguards).
+- **End-to-End Flow**: Playwright primary-user flow (`tests/e2e/primary-flow.spec.ts` + `playwright.config.ts`) testing login → Niex AI prompt → Workspace overview → task confirmation.
+- **Continuous Integration**: Green GitHub Actions workflow (`.github/workflows/ci.yml`) enforcing `npm run lint` (`tsc --noEmit`), `npm test`, and `npm run build` on every push and pull request.
 
 ---
 
@@ -63,13 +84,13 @@ cp .env.example .env
 
 | Variable | Scope | Purpose |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | Server-only | Enables live Gemini responses on `POST /api/niex-ai`. Falls back cleanly to offline demo mode if unset. |
-| `ADMIN_PASSCODE` | Server-only | Optional constant-time checked (`crypto.timingSafeEqual`) passcode for Admin Portal sign-ins. |
+| `GEMINI_API_KEY` | Server-only | Enables live Gemini (`gemini-2.5-flash`) SSE streaming on `POST /api/niex-ai`. Falls back cleanly to deterministic offline mode when unset. |
+| `ADMIN_PASSCODE` | Server-only | Optional constant-time verified (`crypto.timingSafeEqual`) passcode for Admin Portal login. |
 | `SESSION_SECRET` | Server-only | Secret key used to HMAC-sign session tokens (`server.ts`). Auto-generated per boot if omitted. |
 | `VITE_SUPABASE_URL` | Client (Public) | Supabase project URL. Falls back to secure local session mode when omitted. |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Client (Public) | Supabase anonymous/publishable key. Never place service-role secrets here. |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Client (Public) | Supabase publishable/anon key. Never place service-role secrets here. |
 | `VITE_API_BASE_URL` | Client (Public) | Optional external API origin for `/api/niex-ai` (defaults to same-origin). |
-| `APP_URL` | Server-only | Public deployment URL. |
+| `APP_URL` | Server-only | Public deployment origin URL. |
 
 ---
 
@@ -85,8 +106,11 @@ npm run dev
 # Run TypeScript type check
 npm run lint
 
-# Run Jest + React Testing Library integration suite
+# Run Jest + React Testing Library suite
 npm test
+
+# Run Playwright E2E tests (requires browsers installed)
+npx playwright test
 
 # Build production SPA bundle
 npm run build
@@ -108,123 +132,53 @@ curl -fsS http://localhost:3000/api/health
 
 ## Security Policy
 
-1. **Zero Client-Side Secrets**: `GEMINI_API_KEY`, `ADMIN_PASSCODE`, and `SESSION_SECRET` are strictly read server-side inside `server.ts`. No API keys or passwords are embedded in client bundles or DOM attributes.
-2. **In-Memory Session Tokens**: Authenticated Bearer tokens live exclusively in React memory (`AuthContext.tsx`) and are invalidated server-side on `POST /api/auth/logout`.
-3. **Role Enforcement**: Both client UI guards (`AdminPage.tsx`, `Sidebar.tsx`) and server endpoints (`GET /api/admin/telemetry`) enforce `admin` role checks before returning privileged telemetry or controls.
-4. **Proxy Identity Privacy**: Dock Proxy Channels mask member handles behind selected aliases (`CipherFox`, `NightOwl`, `QuietStack`, `VectorNine`) and route flagged posts into the Admin Moderation Queue without leaking private DMs.
+1. **Zero Client-Side Secrets**: `GEMINI_API_KEY`, `ADMIN_PASSCODE`, and `SESSION_SECRET` live strictly on the server inside `server.ts` and `api/niex-ai.ts`. No private keys are bundled in client assets or DOM attributes.
+2. **In-Memory Session Tokens**: Authenticated Bearer tokens stay in React memory (`AuthContext.tsx`) and are invalidated server-side via `POST /api/auth/logout`.
+3. **Role Enforcement (RBAC)**: Client route guards (`AdminPage.tsx`, `Sidebar.tsx`) and server endpoints (`GET /api/admin/telemetry`) require `role === "admin"`, returning `403 Access Restricted` for non-admin sessions.
+4. **API Abuse & Timeout Protection**: `POST /api/niex-ai` enforces a `30s` max execution timeout (`maxDuration: 30` in `api/niex-ai.ts` & `vercel.json`), rejects prompts over `2,000` characters (`400`), trims conversation history to the latest `10` bounded turns, and applies per-IP sliding-window rate limiting (`429` + `Retry-After`) to prevent credit drain.
+5. **Proxy Identity Privacy**: Dock Proxy Channels mask member handles behind neutral aliases (`CipherFox`, `NightOwl`, `QuietStack`, `VectorNine`), routing flagged items to the Admin Moderation Queue without leaking private DMs.
 
 ---
 
-## Rollback Plan
+## Key Engineering Decisions
 
-1. **Application Rollback (Docker)**:
-   - Tag every release image before deploy (`docker tag niexcord:latest niexcord:v1.5.0`).
-   - If `/api/health` fails or elevated error rates appear, redeploy the prior stable image tag (`docker compose down && docker run -d -p 3000:3000 niexcord:previous`) and inspect server logs.
-2. **Feature / Credential Rollback**:
-   - Clear `GEMINI_API_KEY` to instantly revert `/api/niex-ai` to deterministic offline demo mode without code changes.
-   - Clear `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` to revert authentication to local session mode.
-   - Rotate `SESSION_SECRET` and `ADMIN_PASSCODE` to invalidate all active server tokens immediately.
+- **Route-Level Code Splitting + Vendor Isolation**: Secondary routes (`/admin`, `/motion-lab`, `/3d-lab`, `/hero`, `/drive`, `/meetings`, `/premium`, `/settings`) load via `React.lazy()` + `<Suspense fallback={<RouteFallback />}>`, while `vite.config.ts` isolates `three` into a separate `three-vendor` chunk so `/chats` pays zero 3D or admin JavaScript cost.
+- **Permanent Jest ESM Compatibility for `three`**: Instead of ad-hoc per-test mocks, `jest.config.cjs` maps `^three$` and `^three/addons/.*$` to `src/__tests__/threeMock.cjs`, permanently eliminating CommonJS `ERR_REQUIRE_ESM` crashes while keeping production Vite builds untouched.
+- **Graceful Offline & Accessibility Fallbacks**: Every advanced surface—Auth (Supabase vs. local), `/api/niex-ai` (live Gemini SSE vs. deterministic local stream), `/3d-lab` (WebGL vs. static SVG preview), and `/hero` (GLSL canvas vs. static CSS aurora gradient)—degrades cleanly when API keys, WebGL contexts, or motion preferences restrict execution.
+- **Strict Separation of Concerns**: `src/App.tsx` stays strictly under 80 lines (`70` lines) as a thin authenticated shell delegating state to `src/hooks/useNiexcordState.ts` and feature modules under `src/pages/` and `src/components/`.
+
+---
+
+## How AI Tools Built This
+
+Google AI Studio (Gemini) served as an engineering pair throughout the build—scaffolding component boilerplate, initial route layouts, Three.js geometry composition, and GLSL fragment shader structures so iteration speed stayed high across 14+ views.
+
+Every generated milestone was manually audited, debugged, and hardened against real failure modes before shipping:
+- **Vercel Deployment & Peer Dependencies**: Resolved React 19 peer dependency conflicts during cloud builds (`--legacy-peer-deps` / CI install fallback) and configured `vercel.json` SPA rewrites plus `maxDuration: 30` so `/api/niex-ai` SSE streams do not collide with static routing or time out prematurely.
+- **Jest `three.js` `ERR_REQUIRE_ESM` Fix**: Tracked down why lazy-loaded `/3d-lab` failed inside Jest's jsdom CJS runner (`ErrorBoundary` masking `SyntaxError` on `three/addons/*` ESM exports) and replaced brittle workarounds with a clean global `moduleNameMapper` stub (`src/__tests__/threeMock.cjs`).
+- **Accessibility & Screen-Reader Hygiene**: Audited live-streaming DOM updates so screen readers announce turn transitions via a single `aria-live="polite"` status node instead of reading every token chunk, resolved duplicate button/tab accessible roles, and removed subtle dark-mode contrast failures.
+- **Lighthouse Baseline → Post-Fix Verification**: Measured initial mobile bundle drag (`75` Performance), introduced route/vendor chunking and `aspect-[16/10]` media sizing to reach `97` Performance / `100` Accessibility (`AUDIT.md`), verified CI on GitHub Actions, and tested every route live on `https://niexcord.vercel.app`.
 
 ---
 
 ## AI Tool Contracts (FE-07)
 
-All Niex AI generative UI tools are defined with strict `zod` validation in `src/tools/niexTools.ts`, streamed as `data: {"toolPart": ...}` events from `POST /api/niex-ai` (`api/niex-ai.ts` & `server.ts`), and rendered through the 4-state lifecycle component `src/components/ToolCallCard.tsx` (`input-streaming` -> `input-available` -> `output-available` | `output-error`).
+All Niex AI generative UI tools are validated with `zod` in `src/tools/niexTools.ts`, streamed over SSE as `data: {"toolPart": ...}`, and rendered via `src/components/ToolCallCard.tsx` (`input-streaming` -> `input-available` -> `output-available` | `output-error`):
 
-### 1. `queryWorkspaceOverviewTool`
-Queries due tasks, completed tasks, upcoming December 2026 calendar events, and active Dock activity.
-
-- **Zod Input Schema (`queryWorkspaceOverviewInputSchema`)**:
-```ts
-z.object({
-  scope: z.enum(["today", "tasks", "calendar", "all"]),
-  simulateError: z.boolean().optional(),
-})
-```
-- **Return Shape (`WorkspaceOverviewOutput`)**:
-```ts
-{
-  scope: "today" | "tasks" | "calendar" | "all";
-  generatedAt: string;
-  metrics: {
-    dueTasksCount: number;
-    completedTasksCount: number;
-    upcomingEventsCount: number;
-    activeDocksCount: number;
-  };
-  tasks: Array<{
-    id: string;
-    title: string;
-    dueLabel: string;
-    status: "Due" | "Completed";
-    workspace: "Personal" | "Team";
-  }>;
-  events: Array<{
-    id: string;
-    title: string;
-    date: string;
-    time: string;
-    category: "Focus" | "Meeting" | "Personal";
-  }>;
-  dockActivity: Array<{
-    dockId: string;
-    dockName: string;
-    unreadLabel: string;
-    lastActivity: string;
-  }>;
-}
-```
-- **Error & Retry**: Passing `simulateError: true` (or clicking `"Test Tool Error State"`) transitions the tool card to `output-error` with an actionable `"Retry Tool"` button that re-executes the validated tool cleanly with `simulateError: false`.
-
-### 2. `createWorkspaceTaskTool`
-Confirmation-gated action tool that stages a new Workspace task before mutating client state.
-
-- **Zod Input Schema (`createWorkspaceTaskInputSchema`)**:
-```ts
-z.object({
-  title: z.string().trim().min(2).max(120),
-  priority: z.enum(["high", "medium", "low"]),
-  dueDate: z.string().trim().min(1).max(40),
-})
-```
-- **Return Shape (`CreateTaskToolOutput`)**:
-```ts
-{
-  taskId: string;
-  title: string;
-  priority: "high" | "medium" | "low";
-  dueDate: string;
-  confirmationState: "awaiting" | "confirmed" | "cancelled";
-}
-```
-- **Confirmation Gate**: Renders inline `"Confirm & Add Task"` and `"Cancel"` buttons inside `ToolCallCard.tsx` before calling `onAddTask` on `Workspace` state.
+1. **`queryWorkspaceOverviewTool`**: Accepts `{ scope: z.enum(["today", "tasks", "calendar", "all"]), simulateError: z.boolean().optional() }` and renders live KPI cards, task tables, upcoming events, and an actionable `"Retry Tool"` recovery flow on simulated errors.
+2. **`createWorkspaceTaskTool`**: Accepts `{ title, priority, dueDate }` and stages a confirmation-gated action card (`"Confirm & Add Task"` / `"Cancel"`) before mutating Workspace state.
 
 ---
 
-## Motion & State Micro-interactions (FE-AA1)
+## Motion, 3D & Shader Labs (FE-AA1 · FE-AA2 · FE-AA3)
 
-- **Choreographed Component**: `src/components/StatefulActionButton.tsx` implements 6 interruptible states (`idle`, `hover`, `loading`, `success`, `error`, `disabled`) using CSS grid-stacked layers and compositor-only `transform` and `opacity` properties (`160ms cubic-bezier(0.22, 1, 0.36, 1)` press/hover, `220ms ease-out` label-to-spinner crossfade, `240ms` checkmark/error morph).
-- **Reduced Motion**: Honors `@media (prefers-reduced-motion: reduce)` (`src/index.css`) by removing spatial transforms while preserving instant `90ms` opacity/color feedback.
-- **Interactive Motion Lab (`/motion-lab`)**: Linked subtly in the Niex AI top bar (`src/pages/MotionLabPage.tsx`), providing on-demand triggers for **Trigger Success Flow**, **Trigger Error Flow**, **Toggle Disabled**, and **Simulate Spam-Click**, alongside a timing/easing rationale table.
-
----
-
-## 3D Experience on the Web (FE-AA2)
-
-- **Scene & Interactions (`src/pages/ThreeDLabPage.tsx`)**: Renders an interactive **"Niexcord Core Artifact"** at `/3d-lab` built with raw `three` (`OrbitControls`, procedural `RoomEnvironment`, 3-point `HemisphereLight` + `DirectionalLight` rig, `CanvasTexture` radial contact shadow, faceted `IcosahedronGeometry` outer shell, inner emissive `OctahedronGeometry` core, twin orbital/gimbal torus rings, satellite nodes, and damped pointer parallax). Full mobile touch drag/pinch-to-zoom is enabled via `touch-none` on the canvas.
-- **Floating Configurator Dock**: Collapsible bottom control panel (`Hide Controls` / `Show Controls`) adjusting **Material Accent Color** (`OLED Violet`, `Cyan`, `Emerald`, `Amber`), **Wireframe** toggle, **Metalness** & **Roughness** sliders, and **Auto-Rotate Speed** + **Pause/Play**.
-- **Accessible Static Fallback**: Automatically switches to a static SVG/CSS Core Artifact preview when `@media (prefers-reduced-motion: reduce)` is enabled or WebGL context creation is unavailable, keeping every configurator control functional and keyboard-accessible.
-- **Zero Impact on Core Routes**: Both `ThreeDLabPage` and `three` (`three-vendor` manual chunk) are isolated via `React.lazy()` + `<Suspense>` on `/3d-lab`, and all geometry/materials are synthesized procedurally (zero `.glb` or HDRI network fetches), so `/chats` loads zero 3D bytes and retains its 97 Lighthouse mobile performance score.
-- **Future Enhancements**: Add an optional client-side GLTF/DRACO drag-and-drop model inspector and custom equirectangular `.hdr` environment map uploader without adding weight to the primary chat bundle.
+- **Motion Lab (`/motion-lab`)**: `src/components/StatefulActionButton.tsx` implements 6 interruptible states (`idle`, `hover`, `loading`, `success`, `error`, `disabled`) using compositor-only `transform` and `opacity`, honoring `prefers-reduced-motion`.
+- **3D Lab (`/3d-lab`)**: `src/pages/ThreeDLabPage.tsx` renders an interactive Three.js **"Niexcord Core Artifact"** with `OrbitControls`, `RoomEnvironment`, accent/finish/wireframe/speed controls, and a static SVG fallback.
+- **Fullscreen Shader Hero (`/hero`)**: `src/pages/ShaderHeroPage.tsx` runs a custom WebGL fragment shader (`uv` via `u_resolution`, `u_time` aurora drift, `u_mouse` pointer attraction, film grain), capping DPR at `2`, pausing on `visibilitychange`, and falling back cleanly to a static CSS aurora gradient.
 
 ---
 
-## Fullscreen Shader Hero (FE-AA3)
+## Rollback Plan
 
-- **Shader Mental Model (`src/pages/ShaderHeroPage.tsx`)**: The `/hero` route runs a zero-dependency WebGL fragment shader over a fullscreen quad, painting an **OLED Aurora / Neural Flow** field using deep obsidian (`#050508`), electric indigo (`#4f46e5`), cyan (`#06b6d4`), subtle violet (`#9333ea`), and a fine film-grain dithering pass:
-  - **`uv` (`u_resolution`)**: Normalizes `gl_FragCoord.xy` into centered, aspect-ratio-corrected coordinates so aurora waves never stretch across desktop or mobile viewports.
-  - **`u_time`**: Drives smooth trigonometric + value-noise phase drift for calm, continuous fluid motion.
-  - **`u_mouse`**: Tracks eased normalized pointer/touch coordinates so nearby neural filaments gently warp and brighten toward the cursor.
-- **Performance & Accessibility Safeguards**: Caps `devicePixelRatio` at `2`, pauses `requestAnimationFrame` automatically when `document.hidden` is true (`visibilitychange`), swaps cleanly to a matching static CSS radial-gradient backdrop under `prefers-reduced-motion: reduce` or missing WebGL, and isolates the page via `React.lazy()` so `/chats` pays zero initial bundle cost.
-
-
+1. **Docker Rollback**: Tag stable releases (`docker tag niexcord:latest niexcord:v1.5.0`) and revert to the previous container image if `/api/health` fails.
+2. **Feature / Credential Rollback**: Clear `GEMINI_API_KEY` to switch `/api/niex-ai` to offline mode instantly; clear `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` to revert to local auth; rotate `SESSION_SECRET` and `ADMIN_PASSCODE` to invalidate all active tokens.

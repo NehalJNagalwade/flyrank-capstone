@@ -9,6 +9,14 @@ export interface NiexAIModelConfig {
   streamingEnabled: boolean;
   /** Maximum prior conversation turns forwarded per multi-turn request. */
   maxHistoryTurns: number;
+  /** Maximum characters accepted per user prompt before returning HTTP 400. */
+  maxMessageLength: number;
+  /** Maximum characters preserved per prior history turn. */
+  maxHistoryTurnLength: number;
+  /** Rate-limit sliding window duration in milliseconds. */
+  rateLimitWindowMs: number;
+  /** Maximum /api/niex-ai requests allowed per IP within the sliding window. */
+  rateLimitMaxRequests: number;
 }
 
 export interface NiexAIPromptPreset {
@@ -16,6 +24,17 @@ export interface NiexAIPromptPreset {
   label: string;
   prompt: string;
   category: "workspace" | "community" | "writing";
+}
+
+export interface NiexChatTurnInput {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface RateLimitVerdict {
+  allowed: boolean;
+  retryAfterSeconds: number;
+  remaining: number;
 }
 
 /**
@@ -34,7 +53,72 @@ export const NIEX_AI_MODEL_CONFIG: NiexAIModelConfig = {
   maxOutputTokens: 1024,
   streamingEnabled: true,
   maxHistoryTurns: 10,
+  maxMessageLength: 2000,
+  maxHistoryTurnLength: 2000,
+  rateLimitWindowMs: 60_000,
+  rateLimitMaxRequests: 20,
 };
+
+/**
+ * Lightweight bounded sliding-window IP rate limiter to prevent credit abuse.
+ */
+export function createIpRateLimiter(
+  maxRequests = NIEX_AI_MODEL_CONFIG.rateLimitMaxRequests,
+  windowMs = NIEX_AI_MODEL_CONFIG.rateLimitWindowMs
+): (clientIp: string, now?: number) => RateLimitVerdict {
+  const buckets = new Map<string, number[]>();
+
+  return (clientIp: string, now = Date.now()): RateLimitVerdict => {
+    const key = clientIp.trim() || "unknown";
+    const cutoff = now - windowMs;
+
+    if (buckets.size > 1000) {
+      for (const [entryKey, timestamps] of buckets.entries()) {
+        const fresh = timestamps.filter((ts) => ts > cutoff);
+        if (fresh.length === 0) {
+          buckets.delete(entryKey);
+        } else {
+          buckets.set(entryKey, fresh);
+        }
+      }
+    }
+
+    const recent = (buckets.get(key) ?? []).filter((ts) => ts > cutoff);
+    if (recent.length >= maxRequests) {
+      buckets.set(key, recent);
+      const oldest = recent[0] ?? now;
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      return { allowed: false, retryAfterSeconds, remaining: 0 };
+    }
+
+    recent.push(now);
+    buckets.set(key, recent);
+    return {
+      allowed: true,
+      retryAfterSeconds: 0,
+      remaining: Math.max(0, maxRequests - recent.length),
+    };
+  };
+}
+
+export function sanitizeNiexHistory(rawHistory: unknown): NiexChatTurnInput[] {
+  if (!Array.isArray(rawHistory)) return [];
+  return rawHistory
+    .filter(
+      (item): item is NiexChatTurnInput =>
+        typeof item === "object" &&
+        item !== null &&
+        ((item as NiexChatTurnInput).role === "user" ||
+          (item as NiexChatTurnInput).role === "assistant") &&
+        typeof (item as NiexChatTurnInput).content === "string"
+    )
+    .map((item) => ({
+      role: item.role,
+      content: item.content.trim().slice(0, NIEX_AI_MODEL_CONFIG.maxHistoryTurnLength),
+    }))
+    .filter((item) => item.content.length > 0)
+    .slice(-NIEX_AI_MODEL_CONFIG.maxHistoryTurns);
+}
 
 /**
  * Quick starter presets surfaced in the empty-state prompt bar and reusable by FE-07 extensions.

@@ -8,6 +8,8 @@ import {
   NIEX_AI_MODEL_CONFIG,
   NIEX_AI_SYSTEM_PROMPT,
   buildNiexFallbackMarkdown,
+  createIpRateLimiter,
+  sanitizeNiexHistory,
 } from "./src/config/niexAiConfig";
 import {
   createWorkspaceTaskTool,
@@ -20,10 +22,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = 3000;
 const startedAt = Date.now();
 const SESSION_SIGNING_SECRET =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const checkNiexIpRateLimit = createIpRateLimiter();
 
 app.use(express.json({ limit: "1mb" }));
 
@@ -204,13 +208,26 @@ app.get("/api/admin/telemetry", (req, res) => {
   });
 });
 
-interface ChatTurnInput {
-  role: "user" | "assistant";
-  content: string;
+function resolveExpressIp(req: express.Request): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || "unknown";
 }
 
 app.post("/api/niex-ai", async (req, res) => {
   try {
+    const rateVerdict = checkNiexIpRateLimit(resolveExpressIp(req));
+    if (!rateVerdict.allowed) {
+      res.setHeader("Retry-After", String(rateVerdict.retryAfterSeconds));
+      res.status(429).json({
+        error: `Rate limit reached (429). Too many requests — please retry in ${rateVerdict.retryAfterSeconds}s.`,
+        retryAfterSeconds: rateVerdict.retryAfterSeconds,
+      });
+      return;
+    }
+
     const body = req.body as {
       message?: unknown;
       history?: unknown;
@@ -220,6 +237,12 @@ app.post("/api/niex-ai", async (req, res) => {
     const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
     if (!rawMessage) {
       res.status(400).json({ error: "Message is required." });
+      return;
+    }
+    if (rawMessage.length > NIEX_AI_MODEL_CONFIG.maxMessageLength) {
+      res.status(400).json({
+        error: `Message exceeds maximum length of ${NIEX_AI_MODEL_CONFIG.maxMessageLength} characters.`,
+      });
       return;
     }
 
@@ -248,21 +271,10 @@ app.post("/api/niex-ai", async (req, res) => {
 
     const userHandle =
       typeof body.userHandle === "string" && body.userHandle.trim()
-        ? body.userHandle.trim()
+        ? body.userHandle.trim().slice(0, 32)
         : "neix";
 
-    const history: ChatTurnInput[] = Array.isArray(body.history)
-      ? body.history
-          .filter(
-            (item): item is ChatTurnInput =>
-              typeof item === "object" &&
-              item !== null &&
-              ((item as ChatTurnInput).role === "user" ||
-                (item as ChatTurnInput).role === "assistant") &&
-              typeof (item as ChatTurnInput).content === "string"
-          )
-          .slice(-NIEX_AI_MODEL_CONFIG.maxHistoryTurns)
-      : [];
+    const history = sanitizeNiexHistory(body.history);
 
     let clientClosed = false;
     req.on("close", () => {

@@ -2,6 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import App from "../App";
 import { ToolCallCard } from "../components/ToolCallCard";
 import { AuthProvider } from "../context/AuthContext";
+import {
+  NIEX_AI_MODEL_CONFIG,
+  createIpRateLimiter,
+  sanitizeNiexHistory,
+} from "../config/niexAiConfig";
 import { LoginPage } from "../pages/LoginPage";
 import { NiexAIPage } from "../pages/NiexAIPage";
 import { WorkspacePage } from "../pages/WorkspacePage";
@@ -771,7 +776,44 @@ describe("FE-09 Role & Label Accessibility Testing Pass", () => {
       await screen.findByLabelText("Search chats")
     ).toBeInTheDocument();
   });
+
+  // Area 7: FE-11 Production API input caps, history sanitization, and IP rate limit
+  it("enforces message length cap, sanitizes history turns, and triggers 429 verdict on IP burst", () => {
+    expect(NIEX_AI_MODEL_CONFIG.maxMessageLength).toBe(2000);
+    expect(NIEX_AI_MODEL_CONFIG.maxHistoryTurns).toBe(10);
+
+    const oversizedTurns = Array.from({ length: 14 }, (_, idx) => ({
+      role: idx % 2 === 0 ? "user" : "assistant",
+      content: `Turn ${idx}: ${"x".repeat(2500)}`,
+    }));
+    const sanitized = sanitizeNiexHistory([
+      ...oversizedTurns,
+      { role: "user", content: "   " },
+    ]);
+    expect(sanitized).toHaveLength(NIEX_AI_MODEL_CONFIG.maxHistoryTurns);
+    expect(sanitized[0].content.length).toBe(
+      NIEX_AI_MODEL_CONFIG.maxHistoryTurnLength
+    );
+
+    const limiter = createIpRateLimiter(3, 60_000);
+    const startMs = 1_700_000_000_000;
+    expect(limiter("198.51.100.77", startMs).allowed).toBe(true);
+    expect(limiter("198.51.100.77", startMs + 100).allowed).toBe(true);
+    expect(limiter("198.51.100.77", startMs + 200).allowed).toBe(true);
+
+    const blocked = limiter("198.51.100.77", startMs + 300);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+
+    // Distinct IP remains unaffected
+    expect(limiter("198.51.100.88", startMs + 300).allowed).toBe(true);
+
+    // Window expiry resets quota
+    expect(limiter("198.51.100.77", startMs + 60_500).allowed).toBe(true);
+  });
 });
+
+
 
 
 
